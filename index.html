@@ -329,9 +329,10 @@
   <!-- Carga de archivos -->
   <section class="loadbar" aria-label="Cargar sonidos">
     <button type="button" class="btn primary" id="loadManyBtn">Cargar varios archivos</button>
-    <p class="hint">Rellena los cartuchos vacíos de este banco con tus cuñas, ráfagas y sintonías
-      (MP3, M4A o WAV guardados en Archivos). Los sonidos cargados viven solo mientras la página
-      está abierta; no se suben a ningún sitio.</p>
+    <p class="hint">Rellena los cartuchos vacíos con tus cuñas, ráfagas y sintonías
+      (MP3, M4A o WAV guardados en Archivos; si este banco está lleno, van al siguiente con sitio).
+      Al terminar quedas en modo Disparar: toca un cartucho y suena. Los sonidos cargados viven
+      solo mientras la página está abierta; no se suben a ningún sitio.</p>
     <span id="editTools" style="display:none;gap:10px;flex-wrap:wrap">
       <button type="button" class="btn" id="restoreDemos">Restaurar sonidos de prueba</button>
       <button type="button" class="btn danger" id="clearBank">Vaciar banco</button>
@@ -386,7 +387,9 @@
         toda la pantalla, para disparar sin fallar. Tócalo otra vez (o pasa a Editar) para salir y
         cargar o cambiar sonidos.</p>
       <p><strong>Editar:</strong> pasa a modo Editar y toca un cartucho para cambiarle el nombre, el color
-        y el volumen, ponerlo en bucle, cargar tu archivo o grabar una cuña con el micrófono en el momento.</p>
+        y el volumen, ponerlo en bucle, cargar tu archivo o grabar una cuña con el micrófono en el momento.
+        Si tocas otra vez el cartucho seleccionado, lo escuchas. Para disparar en directo, vuelve a
+        <strong>Disparar</strong>.</p>
       <p><strong>Bancos:</strong> tres bancos de 12 cartuchos (36 en total). Lo que suena en un banco sigue
         sonando aunque cambies a otro; el punto rojo avisa de qué banco está sonando.</p>
       <p><strong>Solapar:</strong> activado, pueden sonar varios cartuchos a la vez (ráfaga sobre sintonía).
@@ -400,11 +403,15 @@
   <details>
     <summary>Si no suena</summary>
     <div class="body">
-      <p>Comprueba el <strong>interruptor de silencio</strong> del iPhone y el volumen del altavoz.
-        Los archivos tienen que estar guardados en la app <strong>Archivos</strong> (o en iCloud Drive):
-        las canciones de Apple Music no se pueden abrir desde el navegador.</p>
-      <p>Si un archivo no se abre, prueba con <strong>MP3, M4A o WAV</strong>. Y recuerda: al cerrar la
-        página, los sonidos cargados se pierden; vuelve a cargarlos al abrirla.</p>
+      <p>Comprueba que estás en modo <strong>Disparar</strong> (en Editar, el primer toque selecciona
+        el cartucho y el segundo lo reproduce), el volumen del altavoz y que el sonido no esté saliendo
+        por unos auriculares o un altavoz Bluetooth. La cartuchera pide sonar como reproducción, pero
+        si aun así no se oye, quita el <strong>interruptor de silencio</strong> del iPhone.</p>
+      <p>Los archivos tienen que estar guardados en la app <strong>Archivos</strong> (o en iCloud Drive,
+        ya descargados): las canciones de Apple Music no se pueden abrir desde el navegador. En el
+        iPhone suenan <strong>MP3, M4A y WAV</strong>; OGG y Opus no. Si un archivo no entra, la página
+        te lo dice al cargarlo. Y recuerda: al cerrar la página, los sonidos cargados se pierden;
+        vuelve a cargarlos al abrirla.</p>
     </div>
   </details>
 
@@ -442,12 +449,15 @@ var DEMOS = [
 ];
 
 function emptyPad(i){
-  return {name:"", color:i % COLORS.length, buffer:null, duration:0,
+  return {name:"", color:i % COLORS.length, buffer:null, mediaUrl:null, duration:0,
           source:null, fileName:"", loop:false, vol:1, demoKind:null, playing:null};
 }
 function demoPad(d){
-  return {name:d.name, color:d.color, buffer:null, duration:d.dur,
+  return {name:d.name, color:d.color, buffer:null, mediaUrl:null, duration:d.dur,
           source:"demo", fileName:"", loop:false, vol:1, demoKind:d.kind, playing:null};
+}
+function revokePad(pad){
+  if (pad && pad.mediaUrl){ try { URL.revokeObjectURL(pad.mediaUrl); } catch(e){} pad.mediaUrl = null; }
 }
 var banks = [
   {name:"Banco 1", sub:"Prueba y sintonías", pads:DEMOS.map(demoPad)},
@@ -458,26 +468,74 @@ var currentBank = 0, mode = "play", selected = -1;
 
 /* ================= Audio ================= */
 var actx = null, master = null, analyserL = null, analyserR = null;
-function ensureAudio(){
-  if (!actx){
-    var AC = window.AudioContext || window.webkitAudioContext;
-    actx = new AC();
-    master = actx.createGain();
-    master.gain.value = document.getElementById("masterVol").value / 100;
-    var limiter = actx.createDynamicsCompressor();
-    limiter.threshold.value = -6; limiter.ratio.value = 12;
-    limiter.attack.value = 0.003; limiter.release.value = 0.24;
-    master.connect(limiter); limiter.connect(actx.destination);
-    var splitter = actx.createChannelSplitter(2);
-    analyserL = actx.createAnalyser(); analyserR = actx.createAnalyser();
-    analyserL.fftSize = 256; analyserR.fftSize = 256;
-    master.connect(splitter);
-    splitter.connect(analyserL, 0); splitter.connect(analyserR, 1);
-  }
+var resumeStuck = false, unlockedCtx = null;
+function setPlaybackSession(){
+  /* Sesión de reproducción: suena por el altavoz aunque el interruptor
+     de silencio esté puesto. Hay que pedirla ANTES de crear el contexto. */
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch(e){}
-  if (actx.state !== "running") actx.resume();
+}
+function buildContext(){
+  setPlaybackSession();
+  var AC = window.AudioContext || window.webkitAudioContext;
+  actx = new AC();
+  master = actx.createGain();
+  master.gain.value = document.getElementById("masterVol").value / 100;
+  var limiter = actx.createDynamicsCompressor();
+  limiter.threshold.value = -6; limiter.ratio.value = 12;
+  limiter.attack.value = 0.003; limiter.release.value = 0.24;
+  master.connect(limiter); limiter.connect(actx.destination);
+  var splitter = actx.createChannelSplitter(2);
+  analyserL = actx.createAnalyser(); analyserR = actx.createAnalyser();
+  analyserL.fftSize = 256; analyserR.fftSize = 256;
+  master.connect(splitter);
+  splitter.connect(analyserL, 0); splitter.connect(analyserR, 1);
+  unlockedCtx = null;
+}
+function rebuildContext(){
+  /* En el iPhone el contexto puede quedar «interrupted» tras el selector
+     de archivos o una interrupción, y resume() ya no lo revive: se crea
+     uno nuevo dentro del toque. Los sonidos cargados se conservan. */
+  var old = actx;
+  if (old){
+    banks.forEach(function(b){ b.pads.forEach(function(p){ stopPad(p, 0.01); }); });
+    try { old.close(); } catch(e){}
+  }
+  actx = null; master = null; analyserL = null; analyserR = null;
+  resumeStuck = false;
+  buildContext();
+}
+function unlockSilent(){
+  if (!actx || unlockedCtx === actx) return;
+  try {
+    var src = actx.createBufferSource();
+    src.buffer = actx.createBuffer(1, 1, actx.sampleRate);
+    src.connect(master); src.start(0);
+    unlockedCtx = actx;
+  } catch(e){}
+}
+function ensureAudio(fromGesture){
+  setPlaybackSession();
+  if (!actx) buildContext();
+  else if (actx.state === "interrupted" || (fromGesture && resumeStuck && actx.state !== "running")){
+    rebuildContext();
+  }
+  if (actx.state !== "running"){
+    var ctx = actx;
+    var p = actx.resume();
+    if (p && p.catch) p.catch(function(){});
+    setTimeout(function(){
+      if (actx === ctx && ctx.state !== "running" && document.visibilityState === "visible"){
+        resumeStuck = true;
+      }
+    }, 400);
+  }
+  unlockSilent();
   return actx;
 }
+/* Desbloquear el audio en el primer toque, antes de cualquier clic:
+   así el disparo del cartucho ya encuentra el contexto en marcha. */
+document.addEventListener("pointerdown", function(){ ensureAudio(true); }, {passive:true});
+document.addEventListener("touchend", function(){ ensureAudio(true); }, {passive:true});
 
 /* ---------- Sonidos de prueba sintetizados ---------- */
 function renderDemo(kind, dur){
@@ -595,25 +653,103 @@ function padBuffer(pad){
 function stopPad(pad, fade){
   if (!pad.playing) return;
   var p = pad.playing; pad.playing = null;
-  var t = actx.currentTime;
-  try {
-    p.gain.gain.cancelScheduledValues(t);
-    p.gain.gain.setValueAtTime(p.gain.gain.value, t);
-    p.gain.gain.linearRampToValueAtTime(0, t + (fade || 0.03));
-    p.src.stop(t + (fade || 0.03) + 0.05);
-  } catch(e){}
+  fade = fade || 0.03;
+  if (p.kind === "media"){
+    var el = p.el;
+    if (fade > 0.12 && !el.paused){
+      var v0 = el.volume, t0 = Date.now();
+      p.fadeTimer = setInterval(function(){
+        var k = 1 - (Date.now() - t0) / (fade * 1000);
+        if (k <= 0){
+          clearInterval(p.fadeTimer);
+          try { el.pause(); el.removeAttribute("src"); el.load(); } catch(e){}
+        } else el.volume = v0 * k;
+      }, 50);
+    } else {
+      try { el.pause(); el.removeAttribute("src"); el.load(); } catch(e){}
+    }
+  } else if (actx) {
+    var t = actx.currentTime;
+    try {
+      p.gain.gain.cancelScheduledValues(t);
+      p.gain.gain.setValueAtTime(p.gain.gain.value, t);
+      p.gain.gain.linearRampToValueAtTime(0, t + fade);
+      p.src.stop(t + fade + 0.05);
+    } catch(e){}
+  }
   refreshPad(pad);
   refreshBanks();
+}
+function mediaVolume(pad){
+  var masterVol = document.getElementById("masterVol").value / 100;
+  return Math.max(0, Math.min(1, masterVol * pad.vol));
+}
+function startBuffer(pad, buf){
+  if (actx.state !== "running"){
+    var p = actx.resume();
+    if (p && p.catch) p.catch(function(){});
+  }
+  var src = actx.createBufferSource();
+  src.buffer = buf; src.loop = pad.loop;
+  var g = actx.createGain();
+  g.gain.value = pad.vol;
+  src.connect(g); g.connect(master);
+  var rec = {kind:"buffer", src:src, gain:g, startedAt:actx.currentTime};
+  pad.playing = rec;
+  src.onended = function(){
+    if (pad.playing === rec){ pad.playing = null; refreshPad(pad); refreshBanks(); }
+  };
+  src.start();
+  refreshPad(pad); refreshBanks();
+  /* Si el iPhone mantiene el audio bloqueado, avisar y dejar el siguiente
+     toque listo para recrear el contexto en vez de «parar» en silencio. */
+  setTimeout(function(){
+    if (pad.playing === rec && actx && actx.state !== "running"){
+      resumeStuck = true;
+      setStatus("El iPhone ha bloqueado el sonido: toca el cartucho otra vez.");
+    }
+  }, 400);
+}
+function startMedia(pad){
+  /* Reproducción directa del archivo: reserva para formatos que el
+     iPhone reproduce pero no deja decodificar (p. ej. algunos M4A). */
+  var el = new Audio();
+  el.preload = "auto";
+  el.loop = pad.loop;
+  el.volume = mediaVolume(pad);
+  el.src = pad.mediaUrl;
+  var rec = {kind:"media", el:el, fadeTimer:null};
+  pad.playing = rec;
+  el.onended = function(){
+    if (pad.playing === rec){ pad.playing = null; refreshPad(pad); refreshBanks(); }
+  };
+  el.onerror = function(){
+    if (pad.playing === rec){
+      pad.playing = null; refreshPad(pad); refreshBanks();
+      setStatus("Ese archivo no se pudo reproducir en este dispositivo.");
+    }
+  };
+  refreshPad(pad); refreshBanks();
+  var p = el.play();
+  if (p && p.catch) p.catch(function(){
+    if (pad.playing === rec){
+      pad.playing = null; refreshPad(pad); refreshBanks();
+      setStatus("El iPhone ha bloqueado la reproducción: toca el cartucho otra vez.");
+    }
+  });
 }
 function stopAll(fade){
   banks.forEach(function(b){ b.pads.forEach(function(p){ stopPad(p, fade); }); });
 }
 function playPad(bankIdx, padIdx){
-  ensureAudio(); /* despertar el audio dentro del toque, antes de cualquier espera */
+  ensureAudio(true); /* despertar el audio dentro del toque, antes de cualquier espera */
   var pad = banks[bankIdx].pads[padIdx];
   if (!pad.source) return;
   if (pad.playing){
-    if (document.getElementById("retrigger").value === "restart"){
+    var blocked = pad.playing.kind === "buffer" && actx && actx.state !== "running";
+    if (blocked){
+      stopPad(pad, 0.01); /* estaba «sonando» con el audio bloqueado: reintentar */
+    } else if (document.getElementById("retrigger").value === "restart"){
       stopPad(pad, 0.02);
     } else {
       stopPad(pad, 0.05);
@@ -623,25 +759,21 @@ function playPad(bankIdx, padIdx){
   if (!document.getElementById("overlap").checked){
     banks.forEach(function(b){ b.pads.forEach(function(p){ if (p !== pad) stopPad(p, 0.06); }); });
   }
+  /* Los archivos cargados ya están decodificados: arrancar en el mismo
+     toque, sin pasar por una promesa que pierda el gesto en el iPhone. */
+  if (pad.buffer){ startBuffer(pad, pad.buffer); return; }
+  if (pad.mediaUrl){ startMedia(pad); return; }
   padBuffer(pad).then(function(buf){
-    if (!buf) return;
-    if (actx.state !== "running") actx.resume();
-    var src = actx.createBufferSource();
-    src.buffer = buf; src.loop = pad.loop;
-    var g = actx.createGain();
-    g.gain.value = pad.vol;
-    src.connect(g); g.connect(master);
-    var rec = {src:src, gain:g, startedAt:actx.currentTime};
-    pad.playing = rec;
-    src.onended = function(){
-      if (pad.playing === rec){ pad.playing = null; refreshPad(pad); refreshBanks(); }
-    };
-    src.start();
-    refreshPad(pad); refreshBanks();
+    if (buf) startBuffer(pad, buf);
+    else setStatus("Ese cartucho no tiene sonido cargado.");
   }).catch(function(){ setStatus("No se pudo reproducir ese sonido."); });
 }
 function padElapsed(pad){
   if (!pad.playing) return 0;
+  if (pad.playing.kind === "media"){
+    return Math.min(pad.playing.el.currentTime || 0, pad.duration);
+  }
+  if (!actx) return 0;
   var e = actx.currentTime - pad.playing.startedAt;
   if (pad.loop && pad.duration > 0) e = e % pad.duration;
   return Math.min(e, pad.duration);
@@ -747,7 +879,13 @@ function refreshGrid(){
 
 function onPadTap(i){
   var pad = banks[currentBank].pads[i];
-  if (mode === "edit"){ selectPad(i); return; }
+  if (mode === "edit"){
+    /* Tocar otra vez el cartucho ya seleccionado lo reproduce, para que
+       tras cargar un archivo no parezca que no suena. */
+    if (selected === i && pad.source){ playPad(currentBank, i); return; }
+    selectPad(i);
+    return;
+  }
   if (!pad.source){
     setMode("edit"); selectPad(i);
     setStatus("Cartucho vacío: carga un archivo o graba una cuña.");
@@ -807,12 +945,12 @@ function paintEdInfo(){
   var info = document.getElementById("edInfo");
   var has = !!pad.source;
   document.getElementById("edPlay").disabled = !has;
-  document.getElementById("edDownload").disabled = !has;
+  document.getElementById("edDownload").disabled = !has || (!pad.buffer && pad.source !== "demo");
   document.getElementById("edClear").disabled = !has;
   if (!has){ info.textContent = "Este cartucho está vacío. Carga un archivo de Archivos o graba una cuña con el micrófono."; return; }
   var origen = pad.source === "demo" ? "Sonido de prueba generado en la página"
              : pad.source === "rec"  ? "Grabación de micrófono"
-             : "Archivo: " + pad.fileName;
+             : "Archivo: " + pad.fileName + (pad.mediaUrl ? " (reproducción directa)" : "");
   info.textContent = origen + " · Duración " + fmtDur(pad.duration) + ".";
 }
 document.getElementById("edName").addEventListener("input", function(ev){
@@ -825,12 +963,14 @@ document.getElementById("edVol").addEventListener("input", function(ev){
   var pad = selPad(); if (!pad) return;
   pad.vol = ev.target.value / 100;
   document.getElementById("edVolOut").textContent = ev.target.value + "%";
-  if (pad.playing) pad.playing.gain.gain.value = pad.vol;
+  if (pad.playing && pad.playing.kind === "buffer") pad.playing.gain.gain.value = pad.vol;
+  if (pad.playing && pad.playing.kind === "media") pad.playing.el.volume = mediaVolume(pad);
 });
 document.getElementById("edLoop").addEventListener("change", function(ev){
   var pad = selPad(); if (!pad) return;
   pad.loop = ev.target.checked;
-  if (pad.playing) pad.playing.src.loop = pad.loop;
+  if (pad.playing && pad.playing.kind === "buffer") pad.playing.src.loop = pad.loop;
+  if (pad.playing && pad.playing.kind === "media") pad.playing.el.loop = pad.loop;
   refreshPad(pad);
 });
 document.getElementById("edPlay").addEventListener("click", function(){
@@ -839,6 +979,7 @@ document.getElementById("edPlay").addEventListener("click", function(){
 document.getElementById("edClear").addEventListener("click", function(){
   var pad = selPad(); if (!pad) return;
   stopPad(pad, 0.03);
+  revokePad(pad);
   var keepColor = pad.color;
   banks[currentBank].pads[selected] = emptyPad(selected);
   banks[currentBank].pads[selected].color = keepColor;
@@ -851,7 +992,6 @@ function cleanName(fileName){
   return fileName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 40) || "Sin nombre";
 }
 function decodeFile(file){
-  ensureAudio();
   var read = file.arrayBuffer ? file.arrayBuffer() : new Promise(function(res, rej){
     var r = new FileReader();
     r.onload = function(){ res(r.result); };
@@ -860,8 +1000,63 @@ function decodeFile(file){
   });
   return read.then(function(ab){
     return new Promise(function(res, rej){
-      var p = actx.decodeAudioData(ab.slice(0), res, rej);
-      if (p && p.then) p.then(res, rej);
+      /* Decodificar en un contexto offline: si se hace en el principal y
+         el iPhone lo ha suspendido tras el selector de archivos, la
+         decodificación puede quedarse colgada y el audio nunca entra. */
+      var settled = false;
+      var timer = setTimeout(function(){
+        if (!settled){ settled = true; rej(new Error("decode-timeout")); }
+      }, 20000);
+      function ok(buf){ if (!settled){ settled = true; clearTimeout(timer); res(buf); } }
+      function ko(err){ if (!settled){ settled = true; clearTimeout(timer); rej(err); } }
+      try {
+        var OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        var off = new OC(2, 44100, 44100);
+        var p = off.decodeAudioData(ab.slice(0), ok, ko);
+        if (p && p.then) p.then(ok, ko);
+      } catch(e){ ko(e); }
+    });
+  });
+}
+function probeMedia(file){
+  /* Reserva: si no se puede decodificar pero el reproductor del sistema
+     sí lo abre, el cartucho sonará en reproducción directa. */
+  return new Promise(function(res, rej){
+    var url = URL.createObjectURL(file);
+    var el = new Audio();
+    var settled = false;
+    var timer = setTimeout(function(){ finish(false); }, 10000);
+    function finish(good){
+      if (settled) return;
+      settled = true; clearTimeout(timer);
+      el.removeAttribute("src");
+      if (good && isFinite(el.duration) && el.duration > 0){
+        res({url:url, duration:el.duration});
+      } else {
+        try { URL.revokeObjectURL(url); } catch(e){}
+        rej(new Error("media-unsupported"));
+      }
+    }
+    el.preload = "metadata";
+    el.onloadedmetadata = function(){ finish(true); };
+    el.onerror = function(){ finish(false); };
+    el.src = url;
+  });
+}
+function assignAudio(pad, file, sourceKind){
+  /* Mete el archivo en el cartucho; solo toca el cartucho si entra bien.
+     Devuelve {duration, peak} (peak null en reproducción directa). */
+  return decodeFile(file).then(function(buf){
+    stopPad(pad, 0.02); revokePad(pad);
+    pad.buffer = buf; pad.mediaUrl = null; pad.duration = buf.duration;
+    pad.source = sourceKind; pad.demoKind = null;
+    return {duration:buf.duration, peak:peakOf(buf)};
+  }).catch(function(){
+    return probeMedia(file).then(function(m){
+      stopPad(pad, 0.02); revokePad(pad);
+      pad.buffer = null; pad.mediaUrl = m.url; pad.duration = m.duration;
+      pad.source = sourceKind; pad.demoKind = null;
+      return {duration:m.duration, peak:null};
     });
   });
 }
@@ -876,7 +1071,6 @@ function peakOf(buf){
   return peak;
 }
 function loadFilesInto(files, bankIdx, startIdx){
-  ensureAudio();
   var pads = banks[bankIdx].pads;
   var targets = [];
   if (startIdx != null && startIdx >= 0){
@@ -888,8 +1082,8 @@ function loadFilesInto(files, bankIdx, startIdx){
       if (!pads[j].source) targets.push(j);
   }
   if (!targets.length){
-    setStatus("Este banco está lleno. Vacía un cartucho o cambia de banco.");
-    return;
+    setStatus("Este banco está lleno. Vacía un cartucho en Editar o cambia de banco.");
+    return Promise.resolve({done:0, failed:[]});
   }
   var queue = files.slice(0, targets.length);
   var extra = files.length - queue.length;
@@ -899,26 +1093,34 @@ function loadFilesInto(files, bankIdx, startIdx){
   queue.forEach(function(file, n){
     chain = chain.then(function(){
       if (file.size > 80 * 1024 * 1024){ failed.push(file.name + " (demasiado grande)"); return; }
-      return decodeFile(file).then(function(buf){
-        var idx = targets[n], pad = pads[idx];
-        var wasDemo = pad.source === "demo";
-        stopPad(pad, 0.02);
-        pad.buffer = buf; pad.duration = buf.duration;
-        pad.source = "file"; pad.fileName = file.name; pad.demoKind = null;
+      var idx = targets[n], pad = pads[idx];
+      var wasDemo = pad.source === "demo";
+      return assignAudio(pad, file, "file").then(function(info){
+        pad.fileName = file.name;
         if (wasDemo || !pad.name.trim()) pad.name = cleanName(file.name);
-        if (peakOf(buf) < 0.02) quiet.push(pad.name);
+        if (info.peak !== null && info.peak < 0.02) quiet.push(pad.name);
         done++;
-        if (bankIdx === currentBank){ refreshPad(pad); if (selected === idx) selectPad(idx); }
+        if (bankIdx === currentBank){
+          refreshPad(pad);
+          if (selected === idx){
+            document.getElementById("edName").value = pad.name || "";
+            paintEdInfo();
+          }
+        }
       }).catch(function(){ failed.push(file.name); });
     });
   });
-  chain.then(function(){
-    var msg = done ? "Cargados " + done + (done === 1 ? " sonido" : " sonidos") + " en " + banks[bankIdx].name + "." : "";
+  return chain.then(function(){
+    var msg = done ? "Cargado" + (done === 1 ? " 1 sonido" : "s " + done + " sonidos") +
+                     " en " + banks[bankIdx].name + "." : "";
     if (extra > 0) msg += " " + extra + " no cupieron en este banco.";
-    if (failed.length) msg += " No se pudieron abrir: " + failed.join(", ") + ". Prueba con MP3, M4A o WAV.";
+    if (failed.length) msg += " No se pudieron abrir en este dispositivo: " + failed.join(", ") +
+      ". En el iPhone tienen que ser MP3, M4A o WAV (OGG y Opus no suenan).";
     if (quiet.length) msg += " Ojo, suena muy bajo: " + quiet.join(", ") + ". Sube su volumen en Editar.";
     setStatus(msg || "No se cargó ningún archivo.");
     refreshBanks();
+    if (bankIdx === currentBank) refreshGrid();
+    return {done:done, failed:failed};
   });
 }
 function pickFiles(multiple, accept, cb){
@@ -935,13 +1137,38 @@ function pickFiles(multiple, accept, cb){
 }
 var AUDIO_ACCEPT = "audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4,.mov";
 document.getElementById("loadManyBtn").addEventListener("click", function(){
-  ensureAudio();
-  pickFiles(true, AUDIO_ACCEPT, function(files){ loadFilesInto(files, currentBank, null); });
+  ensureAudio(true);
+  pickFiles(true, AUDIO_ACCEPT, function(files){
+    /* Si este banco está lleno (el 1 trae los de prueba), los archivos
+       van al primer banco con cartuchos vacíos en vez de perderse. */
+    var bankIdx = currentBank;
+    if (!banks[bankIdx].pads.some(function(p){ return !p.source; })){
+      var free = banks.findIndex(function(b){ return b.pads.some(function(p){ return !p.source; }); });
+      if (free >= 0){
+        bankIdx = free; currentBank = free; selected = -1; closeEditor();
+        refreshBanks(); renderGrid();
+      }
+    }
+    loadFilesInto(files, bankIdx, null).then(function(r){
+      if (r.done > 0){
+        /* Dejar la cartuchera lista para disparar: modo Disparar y arriba. */
+        setMode("play");
+        window.scrollTo(0, 0);
+        setStatus(statusEl.textContent + " Toca un cartucho y suena.");
+      }
+    });
+  });
 });
 document.getElementById("edLoadBtn").addEventListener("click", function(){
-  ensureAudio();
+  ensureAudio(true);
   pickFiles(false, AUDIO_ACCEPT, function(files){
-    if (selected >= 0) loadFilesInto(files, currentBank, selected);
+    if (selected < 0) return;
+    loadFilesInto(files, currentBank, selected).then(function(r){
+      if (r.done > 0){
+        setStatus("Cargado en el cartucho " + KEYS[selected] +
+          ". Toca «Escuchar» para oírlo, o pasa a Disparar y toca el cartucho.");
+      }
+    });
   });
 });
 
@@ -951,7 +1178,7 @@ var recBtn = document.getElementById("edRec");
 recBtn.addEventListener("click", function(){
   if (recorder && recorder.state === "recording"){ stopRecording(false); return; }
   if (selected < 0) return;
-  ensureAudio();
+  ensureAudio(true);
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined"){
     setStatus("Este navegador no deja grabar con el micrófono. Carga un archivo en su lugar.");
     return;
@@ -969,14 +1196,18 @@ recBtn.addEventListener("click", function(){
       if (recDiscard || !recChunks.length){ recDiscard = false; return; }
       var blob = new Blob(recChunks, {type: recorder.mimeType || "audio/mp4"});
       var file = new File([blob], "grabacion.m4a", {type: blob.type});
-      decodeFile(file).then(function(buf){
-        var pad = banks[recTarget.bank].pads[recTarget.idx];
-        stopPad(pad, 0.02);
-        pad.buffer = buf; pad.duration = buf.duration;
-        pad.source = "rec"; pad.fileName = ""; pad.demoKind = null;
+      var pad = banks[recTarget.bank].pads[recTarget.idx];
+      assignAudio(pad, file, "rec").then(function(info){
+        pad.fileName = "";
         if (!pad.name.trim()) pad.name = "Cuña grabada";
-        if (recTarget.bank === currentBank){ refreshPad(pad); if (selected === recTarget.idx) selectPad(recTarget.idx); }
-        setStatus("Cuña grabada: " + fmtDur(buf.duration) + ". Tócala para escucharla.");
+        if (recTarget.bank === currentBank){
+          refreshPad(pad);
+          if (selected === recTarget.idx){
+            document.getElementById("edName").value = pad.name;
+            paintEdInfo();
+          }
+        }
+        setStatus("Cuña grabada: " + fmtDur(info.duration) + ". Toca «Escuchar» para oírla.");
       }).catch(function(){ setStatus("La grabación no se pudo abrir. Inténtalo otra vez."); });
     };
     recorder.start();
@@ -1026,7 +1257,7 @@ function bufferToWav(buf){
 }
 document.getElementById("edDownload").addEventListener("click", function(){
   var pad = selPad(); if (!pad || !pad.source) return;
-  ensureAudio();
+  ensureAudio(true);
   padBuffer(pad).then(function(buf){
     if (!buf) return;
     var a = document.createElement("a");
@@ -1056,13 +1287,13 @@ function armable(id, label, action){
   });
 }
 armable("clearBank", "Vaciar banco", function(){
-  banks[currentBank].pads.forEach(function(p){ stopPad(p, 0.03); });
+  banks[currentBank].pads.forEach(function(p){ stopPad(p, 0.03); revokePad(p); });
   banks[currentBank].pads = Array.from({length:12}, function(_, i){ return emptyPad(i); });
   selected = -1; closeEditor(); renderGrid(); refreshBanks();
   setStatus(banks[currentBank].name + " vaciado.");
 });
 armable("restoreDemos", "Restaurar sonidos de prueba", function(){
-  banks[0].pads.forEach(function(p){ stopPad(p, 0.03); });
+  banks[0].pads.forEach(function(p){ stopPad(p, 0.03); revokePad(p); });
   banks[0].pads = DEMOS.map(demoPad);
   if (currentBank === 0){ selected = -1; closeEditor(); renderGrid(); }
   refreshBanks();
@@ -1071,10 +1302,10 @@ armable("restoreDemos", "Restaurar sonidos de prueba", function(){
 
 /* ---------- Controles generales ---------- */
 document.getElementById("stopAll").addEventListener("click", function(){
-  ensureAudio(); stopAll(0.04); setStatus("Todo parado.");
+  ensureAudio(true); stopAll(0.04); setStatus("Todo parado.");
 });
 document.getElementById("fadeAll").addEventListener("click", function(){
-  ensureAudio();
+  ensureAudio(true);
   var any = banks.some(function(b){ return b.pads.some(function(p){ return p.playing; }); });
   if (!any){ setStatus("No suena nada que fundir."); return; }
   stopAll(2.5); setStatus("Fundido de salida de 2,5 segundos…");
@@ -1082,11 +1313,14 @@ document.getElementById("fadeAll").addEventListener("click", function(){
 document.getElementById("masterVol").addEventListener("input", function(ev){
   document.getElementById("masterVolOut").textContent = ev.target.value + "%";
   if (master) master.gain.value = ev.target.value / 100;
+  banks.forEach(function(b){ b.pads.forEach(function(p){
+    if (p.playing && p.playing.kind === "media") p.playing.el.volume = mediaVolume(p);
+  }); });
 });
 document.addEventListener("keydown", function(ev){
   var tag = (ev.target && ev.target.tagName) || "";
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-  if (ev.key === "Escape"){ ensureAudio(); stopAll(0.04); return; }
+  if (ev.key === "Escape"){ ensureAudio(true); stopAll(0.04); return; }
   if (ev.key.toLowerCase() === "f"){ toggleFullscreen(); return; }
   var idx = KEYS.indexOf(ev.key.toUpperCase());
   if (idx >= 0 && mode === "play"){ ev.preventDefault(); onPadTap(idx); }
