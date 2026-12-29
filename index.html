@@ -513,17 +513,20 @@ function buildContext(){
   splitter.connect(analyserL, 0); splitter.connect(analyserR, 1);
   unlockedCtx = null;
 }
-function rebuildContext(){
-  /* En el iPhone el contexto puede quedar «interrupted» tras el selector
-     de archivos o una interrupción, y resume() ya no lo revive: se crea
-     uno nuevo dentro del toque. Los sonidos cargados se conservan. */
+function closeMainContext(){
   var old = actx;
   if (old){
     banks.forEach(function(b){ b.pads.forEach(function(p){ stopPad(p, 0.01); }); });
     try { old.close(); } catch(e){}
   }
   actx = null; master = null; analyserL = null; analyserR = null;
-  resumeStuck = false;
+  unlockedCtx = null; resumeStuck = false;
+}
+function rebuildContext(){
+  /* En el iPhone el contexto puede quedar «interrupted» tras el selector
+     de archivos o una interrupción, y resume() ya no lo revive: se crea
+     uno nuevo dentro del toque. Los sonidos cargados se conservan. */
+  closeMainContext();
   buildContext();
 }
 function unlockSilent(){
@@ -536,6 +539,12 @@ function unlockSilent(){
   } catch(e){}
 }
 function ensureAudio(fromGesture){
+  /* Grabando no se crea ni se reanuda el contexto de reproducción:
+     si nace bajo la sesión «play-and-record» del micrófono, el iPhone
+     lo enruta al auricular interno y luego, aunque la sesión pase a
+     «playback», los cartuchos «suenan» sin oírse por el altavoz.
+     El contexto bueno se crea al parar la grabación, ya en playback. */
+  if (micActive) return actx;
   setPlaybackSession();
   if (!actx) buildContext();
   else if (actx.state === "interrupted" || (fromGesture && resumeStuck && actx.state !== "running")){
@@ -707,6 +716,7 @@ function mediaVolume(pad){
   return Math.max(0, Math.min(1, masterVol * pad.vol));
 }
 function startBuffer(pad, buf){
+  if (!actx || !master) return;
   if (actx.state !== "running"){
     var p = actx.resume();
     if (p && p.catch) p.catch(function(){});
@@ -764,6 +774,10 @@ function stopAll(fade){
   banks.forEach(function(b){ b.pads.forEach(function(p){ stopPad(p, fade); }); });
 }
 function playPad(bankIdx, padIdx){
+  if (micActive){
+    setStatus("Estás grabando: toca «Parar grabación» y luego dispara el cartucho.");
+    return;
+  }
   ensureAudio(true); /* despertar el audio dentro del toque, antes de cualquier espera */
   var pad = banks[bankIdx].pads[padIdx];
   if (!pad.source) return;
@@ -1266,6 +1280,10 @@ function startRecording(target){
   micActive = true;
   recStarting = true; recCancel = false;
   setAudioSession("play-and-record");
+  /* Cerrar el contexto de reproducción: dos contextos a la vez se pelean
+     por la sesión del iPhone y el de reproducción quedaba enrutado al
+     auricular. Al parar se crea uno nuevo, ya en sesión playback. */
+  closeMainContext();
   paintRecButtons();
   setRecStatus("Pidiendo permiso de micrófono… acepta el aviso del iPhone.");
   /* Contexto de captura creado dentro del toque, antes de esperar el
@@ -1291,6 +1309,8 @@ function startRecording(target){
       if (recCancel) setRecStatus("Grabación cancelada.");
       return;
     }
+    var crp = capCtx.resume();
+    if (crp && crp.catch) crp.catch(function(){});
     var source = capCtx.createMediaStreamSource(stream);
     var proc = capCtx.createScriptProcessor(4096, 1, 1);
     var mute = capCtx.createGain(); mute.gain.value = 0;
@@ -1343,12 +1363,12 @@ function stopRecording(discard){
   clearInterval(done.timer);
   try { done.proc.onaudioprocess = null; done.source.disconnect(); done.proc.disconnect(); done.mute.disconnect(); } catch(e){}
   done.stream.getTracks().forEach(function(t){ t.stop(); });
-  micActive = false;
-  setAudioSession("playback");
-  paintRecButtons();
   var seconds = done.length / done.sampleRate;
   if (discard || done.length < done.sampleRate * 0.25){
     try { done.ctx.close(); } catch(e){}
+    micActive = false;
+    setAudioSession("playback");
+    paintRecButtons();
     if (!discard) setRecStatus("Grabación demasiado corta: toca Grabar, habla y para al terminar.");
     return;
   }
@@ -1367,11 +1387,21 @@ function stopRecording(discard){
   end = Math.min(all.length, end + padSamples);
   if (end - start < done.sampleRate * 0.15){ start = 0; end = all.length; }
   var gain = peak > 0.02 ? Math.min(4, 0.89 / peak) : 1;
-  ensureAudio(true);
-  var buf = actx.createBuffer(1, end - start, done.sampleRate);
+  /* El buffer se crea con el contexto de captura (vale para reproducirlo
+     en cualquier otro) y este se cierra ANTES de volver a playback:
+     si el contexto de reproducción nace con la sesión aún en
+     «play-and-record», el iPhone lo manda al auricular y no se oye. */
+  var buf = done.ctx.createBuffer(1, end - start, done.sampleRate);
   var ch = buf.getChannelData(0);
   for (i = start; i < end; i++) ch[i - start] = Math.max(-1, Math.min(1, all[i] * gain));
   try { done.ctx.close(); } catch(e){}
+  micActive = false;
+  setAudioSession("playback");
+  paintRecButtons();
+  /* Contexto de reproducción nuevo, dentro de este toque y ya en
+     sesión playback: el cartucho grabado suena por el altavoz. */
+  rebuildContext();
+  ensureAudio(true);
   var target = done.target;
   var pad = banks[target.bank].pads[target.idx];
   stopPad(pad, 0.02); revokePad(pad);
@@ -1389,6 +1419,9 @@ function stopRecording(discard){
     }
   }
   refreshBanks();
+  /* Grabado desde el botón general: quedar en Disparar, que el primer
+     toque en el cartucho suene (en Editar solo lo seleccionaría). */
+  if (!target.fromEditor && mode !== "play") setMode("play");
   var msg = "Cuña grabada en " + banks[target.bank].name + ", cartucho " + KEYS[target.idx] +
     " (" + fmtDur(buf.duration) + "). " +
     (peak < 0.02 ? "Ojo: se oyó muy bajo, acércate más al micrófono. " : "") +
@@ -1403,7 +1436,7 @@ function onRecButton(fromEditor){
   if (recStarting){ recCancel = true; paintRecButtons(); return; }
   var target = null;
   if (fromEditor && selected >= 0){
-    target = {bank: currentBank, idx: selected};
+    target = {bank: currentBank, idx: selected, fromEditor: true};
   } else {
     target = firstEmptyPad();
     if (!target){
