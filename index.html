@@ -235,6 +235,8 @@
   .ed-actions{display:flex;gap:10px;flex-wrap:wrap}
   .ed-info{color:var(--ink2);font-size:.9rem;line-height:1.5}
   .recbtn.recording{background:var(--accent);color:#fff;border-color:var(--accent);animation:blink 1s steps(2,start) infinite}
+  .recstatus{margin:0;font-weight:700;font-size:.94rem;line-height:1.4;min-height:1.35em}
+  .recstatus:empty{display:none}
   
   /* ---------- Ayuda ---------- */
   details{
@@ -329,10 +331,13 @@
   <!-- Carga de archivos -->
   <section class="loadbar" aria-label="Cargar sonidos">
     <button type="button" class="btn primary" id="loadManyBtn">Cargar varios archivos</button>
-    <p class="hint">Rellena los cartuchos vacíos con tus cuñas, ráfagas y sintonías
+    <button type="button" class="btn recbtn" id="loadRecBtn">● Grabar con el micrófono</button>
+    <p class="hint">Grabar pone tu voz en el primer cartucho vacío: toca, habla y toca otra vez para parar.
+      Cargar archivos rellena los cartuchos vacíos con tus cuñas, ráfagas y sintonías
       (MP3, M4A o WAV guardados en Archivos; si este banco está lleno, van al siguiente con sitio).
       Al terminar quedas en modo Disparar: toca un cartucho y suena. Los sonidos cargados viven
       solo mientras la página está abierta; no se suben a ningún sitio.</p>
+    <p class="recstatus" id="loadRecStatus" aria-live="polite" style="flex:1 1 100%"></p>
     <span id="editTools" style="display:none;gap:10px;flex-wrap:wrap">
       <button type="button" class="btn" id="restoreDemos">Restaurar sonidos de prueba</button>
       <button type="button" class="btn danger" id="clearBank">Vaciar banco</button>
@@ -373,6 +378,7 @@
       <button type="button" class="btn" id="edDownload">Descargar WAV</button>
       <button type="button" class="btn danger" id="edClear">Quitar sonido</button>
     </div>
+    <p class="recstatus" id="edRecStatus" aria-live="polite"></p>
     <p class="ed-info" id="edInfo"></p>
   </section>
 
@@ -390,6 +396,10 @@
         y el volumen, ponerlo en bucle, cargar tu archivo o grabar una cuña con el micrófono en el momento.
         Si tocas otra vez el cartucho seleccionado, lo escuchas. Para disparar en directo, vuelve a
         <strong>Disparar</strong>.</p>
+      <p><strong>Grabar con el micrófono:</strong> el botón de debajo de la cartuchera graba tu voz en el
+        primer cartucho vacío (en Editar, el botón del editor graba en el cartucho elegido, encima de lo
+        que hubiera). Toca, acepta el permiso del iPhone la primera vez, habla —verás el nivel moverse— y
+        toca «Parar grabación»: la cuña queda en su cartucho, lista para disparar.</p>
       <p><strong>Bancos:</strong> tres bancos de 12 cartuchos (36 en total). Lo que suena en un banco sigue
         sonando aunque cambies a otro; el punto rojo avisa de qué banco está sonando.</p>
       <p><strong>Solapar:</strong> activado, pueden sonar varios cartuchos a la vez (ráfaga sobre sintonía).
@@ -407,6 +417,11 @@
         el cartucho y el segundo lo reproduce), el volumen del altavoz y que el sonido no esté saliendo
         por unos auriculares o un altavoz Bluetooth. La cartuchera pide sonar como reproducción, pero
         si aun así no se oye, quita el <strong>interruptor de silencio</strong> del iPhone.</p>
+      <p>Si <strong>no graba</strong>, casi siempre es el permiso: en Safari toca «aA» en la barra de
+        direcciones → Ajustes del sitio web → Micrófono → Permitir, y vuelve a tocar Grabar. Dentro de
+        otra app el navegador puede bloquear el micrófono; desde <strong>cartuchera.panchomira.es</strong>
+        en Safari graba sin problema. Al grabar, el nivel tiene que moverse al hablar; si no se mueve,
+        acércate al micrófono del iPhone y comprueba que no llevas auriculares con el micrófono tapado.</p>
       <p>Los archivos tienen que estar guardados en la app <strong>Archivos</strong> (o en iCloud Drive,
         ya descargados): las canciones de Apple Music no se pueden abrir desde el navegador. En el
         iPhone suenan <strong>MP3, M4A y WAV</strong>; OGG y Opus no. Si un archivo no entra, la página
@@ -469,10 +484,17 @@ var currentBank = 0, mode = "play", selected = -1;
 /* ================= Audio ================= */
 var actx = null, master = null, analyserL = null, analyserR = null;
 var resumeStuck = false, unlockedCtx = null;
+var micActive = false; /* grabando o pidiendo permiso: no tocar la sesión */
+function setAudioSession(type){
+  try { if (navigator.audioSession) navigator.audioSession.type = type; } catch(e){}
+}
 function setPlaybackSession(){
   /* Sesión de reproducción: suena por el altavoz aunque el interruptor
-     de silencio esté puesto. Hay que pedirla ANTES de crear el contexto. */
-  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch(e){}
+     de silencio esté puesto. Hay que pedirla ANTES de crear el contexto.
+     Pero es solo de salida: si se pide antes de grabar, el iPhone niega
+     o silencia el micrófono, así que grabando manda «play-and-record». */
+  if (micActive) return;
+  setAudioSession("playback");
 }
 function buildContext(){
   setPlaybackSession();
@@ -924,7 +946,7 @@ function selectPad(i){
   refreshGrid();
   editorEl.scrollIntoView({behavior:"smooth", block:"start"});
 }
-function closeEditor(){ editorEl.classList.remove("open"); stopRecording(true); }
+function closeEditor(){ editorEl.classList.remove("open"); stopRecording(false); }
 function selPad(){ return selected >= 0 ? banks[currentBank].pads[selected] : null; }
 function paintSwatches(){
   var box = document.getElementById("edColors"); box.innerHTML = "";
@@ -1172,65 +1194,227 @@ document.getElementById("edLoadBtn").addEventListener("click", function(){
   });
 });
 
-/* ---------- Grabación con micrófono ---------- */
-var recorder = null, recChunks = [], recTimer = null, recStarted = 0, recTarget = null;
+/* ---------- Grabación con micrófono ----------
+   Captura directa de muestras (PCM) en vez de MediaRecorder: en el
+   iPhone el archivo que produce MediaRecorder a veces no se deja
+   decodificar después y la cuña se perdía. Así la grabación entra
+   en el cartucho como buffer, lista para disparar, sin conversiones.
+   Y antes de pedir el micrófono la sesión de audio pasa a
+   «play-and-record»: con la de «playback» (solo salida, la que usa
+   la cartuchera para sonar) iOS niega o silencia la entrada. */
+var rec = null;          /* grabación en curso */
+var recStarting = false; /* esperando el permiso del micrófono */
+var recCancel = false;
 var recBtn = document.getElementById("edRec");
-recBtn.addEventListener("click", function(){
-  if (recorder && recorder.state === "recording"){ stopRecording(false); return; }
-  if (selected < 0) return;
-  ensureAudio(true);
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined"){
-    setStatus("Este navegador no deja grabar con el micrófono. Carga un archivo en su lugar.");
+var loadRecBtn = document.getElementById("loadRecBtn");
+var edRecStatus = document.getElementById("edRecStatus");
+var loadRecStatus = document.getElementById("loadRecStatus");
+
+function setRecStatus(msg){
+  setStatus(msg);
+  if (edRecStatus) edRecStatus.textContent = msg || "";
+  if (loadRecStatus) loadRecStatus.textContent = msg || "";
+}
+function paintRecButtons(){
+  [recBtn, loadRecBtn].forEach(function(b){
+    if (!b) return;
+    b.classList.toggle("recording", !!rec || recStarting);
+    if (rec){
+      var s = Math.floor((Date.now() - rec.started) / 1000);
+      b.textContent = "■ Parar grabación · 0:" + String(s).padStart(2, "0");
+    } else if (recStarting){
+      b.textContent = "● Pidiendo permiso de micrófono…";
+    } else {
+      b.textContent = "● Grabar con el micrófono";
+    }
+  });
+}
+function firstEmptyPad(){
+  for (var b = 0; b < banks.length; b++){
+    var order = [(currentBank + b) % banks.length];
+    for (var k = 0; k < order.length; k++){
+      var pads = banks[order[k]].pads;
+      for (var i = 0; i < pads.length; i++)
+        if (!pads[i].source) return {bank: order[k], idx: i};
+    }
+  }
+  return null;
+}
+function micErrorMessage(err){
+  var name = (err && err.name) || "";
+  if (name === "NotAllowedError" || name === "SecurityError"){
+    var inFrame = false;
+    try { inFrame = window.self !== window.top; } catch(e){ inFrame = true; }
+    return "El micrófono está bloqueado para esta página. " +
+      (inFrame
+        ? "Dentro del chat el navegador puede impedirlo: abre cartuchera.panchomira.es en Safari y graba desde ahí. "
+        : "") +
+      "En Safari, toca «aA» en la barra de direcciones → Ajustes del sitio web → Micrófono → Permitir, y vuelve a tocar Grabar.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError")
+    return "No se encuentra ningún micrófono en este dispositivo.";
+  if (name === "NotReadableError" || name === "AbortError")
+    return "El micrófono está ocupado por otra app o llamada. Ciérrala y vuelve a tocar Grabar.";
+  return "No se pudo abrir el micrófono" + (name ? " (" + name + ")" : "") +
+    ". Vuelve a tocar Grabar; si sigue igual, carga un archivo en su lugar.";
+}
+function startRecording(target){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    setRecStatus("Este navegador no deja grabar con el micrófono. Abre la cartuchera en Safari o carga un archivo.");
     return;
   }
-  recTarget = {bank: currentBank, idx: selected};
-  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
-    recChunks = [];
-    recorder = new MediaRecorder(stream);
-    recorder.ondataavailable = function(ev){ if (ev.data && ev.data.size) recChunks.push(ev.data); };
-    recorder.onstop = function(){
+  micActive = true;
+  recStarting = true; recCancel = false;
+  setAudioSession("play-and-record");
+  paintRecButtons();
+  setRecStatus("Pidiendo permiso de micrófono… acepta el aviso del iPhone.");
+  /* Contexto de captura creado dentro del toque, antes de esperar el
+     permiso: si se crea después, iOS lo deja suspendido y no graba. */
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var capCtx = null;
+  try {
+    capCtx = new AC();
+    var rp = capCtx.resume();
+    if (rp && rp.catch) rp.catch(function(){});
+  } catch(e){ capCtx = null; }
+  var constraints = {audio: {
+    echoCancellation: {ideal: false},
+    noiseSuppression: {ideal: false},
+    autoGainControl: {ideal: true}
+  }};
+  navigator.mediaDevices.getUserMedia(constraints).then(function(stream){
+    recStarting = false;
+    if (recCancel || !capCtx){
       stream.getTracks().forEach(function(t){ t.stop(); });
-      clearInterval(recTimer);
-      recBtn.classList.remove("recording");
-      recBtn.textContent = "● Grabar con el micrófono";
-      if (recDiscard || !recChunks.length){ recDiscard = false; return; }
-      var blob = new Blob(recChunks, {type: recorder.mimeType || "audio/mp4"});
-      var file = new File([blob], "grabacion.m4a", {type: blob.type});
-      var pad = banks[recTarget.bank].pads[recTarget.idx];
-      assignAudio(pad, file, "rec").then(function(info){
-        pad.fileName = "";
-        if (!pad.name.trim()) pad.name = "Cuña grabada";
-        if (recTarget.bank === currentBank){
-          refreshPad(pad);
-          if (selected === recTarget.idx){
-            document.getElementById("edName").value = pad.name;
-            paintEdInfo();
-          }
-        }
-        setStatus("Cuña grabada: " + fmtDur(info.duration) + ". Toca «Escuchar» para oírla.");
-      }).catch(function(){ setStatus("La grabación no se pudo abrir. Inténtalo otra vez."); });
+      if (capCtx) try { capCtx.close(); } catch(e){}
+      micActive = false; setAudioSession("playback"); paintRecButtons();
+      if (recCancel) setRecStatus("Grabación cancelada.");
+      return;
+    }
+    var source = capCtx.createMediaStreamSource(stream);
+    var proc = capCtx.createScriptProcessor(4096, 1, 1);
+    var mute = capCtx.createGain(); mute.gain.value = 0;
+    rec = {
+      stream: stream, ctx: capCtx, source: source, proc: proc, mute: mute,
+      chunks: [], length: 0, sampleRate: capCtx.sampleRate,
+      target: target, started: Date.now(), lastPeak: 0, timer: null
     };
-    recorder.start();
-    recStarted = Date.now();
-    recBtn.classList.add("recording");
-    recBtn.textContent = "■ Parar grabación · 0:00";
-    setStatus("Grabando… toca «Parar grabación» al terminar (máximo 1 minuto).");
-    recTimer = setInterval(function(){
-      var s = Math.floor((Date.now() - recStarted) / 1000);
-      recBtn.textContent = "■ Parar grabación · 0:" + String(s).padStart(2, "0");
+    proc.onaudioprocess = function(ev){
+      if (!rec) return;
+      var data = ev.inputBuffer.getChannelData(0);
+      var copy = new Float32Array(data.length);
+      copy.set(data);
+      rec.chunks.push(copy);
+      rec.length += copy.length;
+      var peak = 0;
+      for (var i = 0; i < copy.length; i += 16){
+        var a = Math.abs(copy[i]); if (a > peak) peak = a;
+      }
+      rec.lastPeak = Math.max(peak, rec.lastPeak * 0.55);
+    };
+    source.connect(proc); proc.connect(mute); mute.connect(capCtx.destination);
+    var track = stream.getAudioTracks()[0];
+    if (track) track.onended = function(){ stopRecording(false); };
+    paintRecButtons();
+    setRecStatus("● Grabando en " + banks[target.bank].name + ", cartucho " + KEYS[target.idx] +
+      ". Habla y toca «Parar grabación» al terminar (máximo 1 minuto).");
+    rec.timer = setInterval(function(){
+      if (!rec) return;
+      paintRecButtons();
+      var s = Math.floor((Date.now() - rec.started) / 1000);
+      var bars = Math.round(Math.min(1, rec.lastPeak) * 10);
+      var meter = "";
+      for (var i = 0; i < 10; i++) meter += i < bars ? "▮" : "▯";
+      setRecStatus("● Grabando 0:" + String(s).padStart(2, "0") + "  nivel " + meter +
+        (rec.lastPeak < 0.01 && s >= 3 ? "  (no se oye nada: acércate al micrófono)" : ""));
       if (s >= 60) stopRecording(false);
     }, 250);
-  }).catch(function(){
-    setStatus("Sin permiso de micrófono. Actívalo en los ajustes del navegador o carga un archivo.");
+  }).catch(function(err){
+    recStarting = false;
+    if (capCtx) try { capCtx.close(); } catch(e){}
+    micActive = false; setAudioSession("playback"); paintRecButtons();
+    setRecStatus(micErrorMessage(err));
   });
-});
-var recDiscard = false;
-function stopRecording(discard){
-  if (recorder && recorder.state === "recording"){
-    recDiscard = !!discard;
-    recorder.stop();
-  }
 }
+function stopRecording(discard){
+  if (recStarting){ recCancel = true; return; }
+  if (!rec) return;
+  var done = rec; rec = null;
+  clearInterval(done.timer);
+  try { done.proc.onaudioprocess = null; done.source.disconnect(); done.proc.disconnect(); done.mute.disconnect(); } catch(e){}
+  done.stream.getTracks().forEach(function(t){ t.stop(); });
+  micActive = false;
+  setAudioSession("playback");
+  paintRecButtons();
+  var seconds = done.length / done.sampleRate;
+  if (discard || done.length < done.sampleRate * 0.25){
+    try { done.ctx.close(); } catch(e){}
+    if (!discard) setRecStatus("Grabación demasiado corta: toca Grabar, habla y para al terminar.");
+    return;
+  }
+  /* Juntar muestras, recortar el silencio de los extremos y subir el
+     nivel si quedó flojo, para que la cuña arranque al instante. */
+  var all = new Float32Array(done.length), off = 0;
+  done.chunks.forEach(function(c){ all.set(c, off); off += c.length; });
+  var peak = 0, i;
+  for (i = 0; i < all.length; i++){ var a = Math.abs(all[i]); if (a > peak) peak = a; }
+  var threshold = Math.max(0.008, peak * 0.04);
+  var start = 0, end = all.length;
+  while (start < end && Math.abs(all[start]) < threshold) start++;
+  while (end > start && Math.abs(all[end - 1]) < threshold) end--;
+  var padSamples = Math.floor(done.sampleRate * 0.06);
+  start = Math.max(0, start - padSamples);
+  end = Math.min(all.length, end + padSamples);
+  if (end - start < done.sampleRate * 0.15){ start = 0; end = all.length; }
+  var gain = peak > 0.02 ? Math.min(4, 0.89 / peak) : 1;
+  ensureAudio(true);
+  var buf = actx.createBuffer(1, end - start, done.sampleRate);
+  var ch = buf.getChannelData(0);
+  for (i = start; i < end; i++) ch[i - start] = Math.max(-1, Math.min(1, all[i] * gain));
+  try { done.ctx.close(); } catch(e){}
+  var target = done.target;
+  var pad = banks[target.bank].pads[target.idx];
+  stopPad(pad, 0.02); revokePad(pad);
+  pad.buffer = buf; pad.mediaUrl = null; pad.duration = buf.duration;
+  pad.source = "rec"; pad.demoKind = null; pad.fileName = "";
+  if (!pad.name.trim()) pad.name = "Cuña grabada";
+  if (target.bank !== currentBank){
+    currentBank = target.bank; selected = -1; closeEditor();
+    refreshBanks(); renderGrid();
+  } else {
+    refreshPad(pad);
+    if (selected === target.idx){
+      document.getElementById("edName").value = pad.name;
+      paintEdInfo();
+    }
+  }
+  refreshBanks();
+  var msg = "Cuña grabada en " + banks[target.bank].name + ", cartucho " + KEYS[target.idx] +
+    " (" + fmtDur(buf.duration) + "). " +
+    (peak < 0.02 ? "Ojo: se oyó muy bajo, acércate más al micrófono. " : "") +
+    (mode === "edit" && selected === target.idx
+      ? "Toca «Escuchar» para oírla."
+      : "Toca el cartucho y suena.");
+  setRecStatus(msg);
+  if (mode !== "edit") window.scrollTo(0, 0);
+}
+function onRecButton(fromEditor){
+  if (rec){ stopRecording(false); return; }
+  if (recStarting){ recCancel = true; paintRecButtons(); return; }
+  var target = null;
+  if (fromEditor && selected >= 0){
+    target = {bank: currentBank, idx: selected};
+  } else {
+    target = firstEmptyPad();
+    if (!target){
+      setRecStatus("Todos los cartuchos están ocupados. Vacía uno en Editar o graba encima desde el editor de ese cartucho.");
+      return;
+    }
+  }
+  startRecording(target);
+}
+recBtn.addEventListener("click", function(){ onRecButton(true); });
+loadRecBtn.addEventListener("click", function(){ onRecButton(false); });
 
 /* ---------- Descargar WAV ---------- */
 function bufferToWav(buf){
