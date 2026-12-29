@@ -1,0 +1,1197 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>Cartuchera · panchomira</title>
+<meta name="description" content="Cartuchera de radio para disparar cuñas, jingles y efectos de sonido desde el móvil, con reloj de cuenta atrás que parpadea en los últimos 3 segundos." />
+<link rel="canonical" href="https://cartuchera.panchomira.es/" />
+<meta name="theme-color" content="#101216" />
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Cartuchera" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#e9ebef; --panel:#ffffff; --panel2:#f3f4f7; --ink:#171a20; --ink2:#5b6270;
+    --line:#d6dae1; --accent:#d92d20; --accent-ink:#fff; --ok:#12805c;
+    --shadow:0 1px 2px rgba(20,24,32,.08),0 8px 24px rgba(20,24,32,.07);
+    --pad-empty:#eef0f4; --pad-empty-ink:#7a8190;
+    --chip:rgba(255,255,255,.28);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#101216; --panel:#1a1d24; --panel2:#22262f; --ink:#f2f4f8; --ink2:#a3aab8;
+      --line:#2e333f; --accent:#f04438; --ok:#32b67a;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+      --pad-empty:#1e222b; --pad-empty-ink:#79818f;
+      --chip:rgba(0,0,0,.25);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+    padding:8px 8px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  }
+  button,input,select{font:inherit;color:inherit}
+  button{cursor:pointer}
+  button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{
+    outline:3px solid #2e90fa;outline-offset:2px;
+  }
+  .wrap{max-width:none;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+  /* La cartuchera ocupa todo el alto de la pantalla; cargar/editar/ayuda quedan debajo */
+  .screen{
+    display:flex;flex-direction:column;gap:8px;min-height:560px;
+    height:calc(100dvh - 18px - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  }
+  .below{display:flex;flex-direction:column;gap:14px}
+  /* Pantalla completa (también en iPhone, donde Safari no deja usar la nativa) */
+  body.fs{padding:0}
+  body.fs .below{display:none}
+  body.fs .screen{
+    position:fixed;inset:0;z-index:50;height:100dvh;min-height:0;background:var(--bg);
+    padding:max(8px,env(safe-area-inset-top,0px)) 8px calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  }
+  body.fs .controls{display:none}
+  @media (max-height:520px){
+    .screen{min-height:0}
+    .controls{display:none}
+    .vu{display:none}
+    .clock small{display:none}
+    .grid{grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}
+    .pad .name{font-size:.95rem}
+    .timer{font-size:1.4rem}
+  }
+
+  /* ---------- Barra superior ---------- */
+  .topbar{
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;
+    box-shadow:var(--shadow);padding:10px 12px;display:flex;flex-direction:column;gap:8px;
+  }
+  .toprow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .clock{font-family:"JetBrains Mono",monospace;font-weight:700;font-size:1.35rem;letter-spacing:.02em;line-height:1}
+  .clock small{display:block;font-family:"Archivo",sans-serif;font-weight:600;font-size:.68rem;color:var(--ink2);letter-spacing:.14em;text-transform:uppercase;margin-top:3px}
+  .vu{flex:1 1 90px;min-width:70px;height:34px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:5px 8px}
+  .vu canvas{width:100%;height:100%;display:block}
+  .stopall{
+    border:0;border-radius:14px;background:var(--accent);color:var(--accent-ink);
+    font-weight:800;font-size:1rem;padding:0 20px;min-height:52px;letter-spacing:.02em;
+    box-shadow:inset 0 -3px 0 rgba(0,0,0,.25);
+  }
+  .stopall:active{transform:translateY(1px)}
+  .fadebtn{
+    border:1px solid var(--line);background:var(--panel2);border-radius:14px;
+    font-weight:700;padding:0 14px;min-height:52px;
+  }
+  .fsbtn{
+    border:0;border-radius:14px;background:var(--ink);color:var(--bg);
+    font-weight:800;padding:0 16px;min-height:52px;letter-spacing:.01em;
+    box-shadow:inset 0 -3px 0 rgba(0,0,0,.25);
+  }
+  .fsbtn:active{transform:translateY(1px)}
+  .controls{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  .ctl{display:flex;align-items:center;gap:8px;font-weight:600;font-size:.92rem}
+  .ctl output{font-family:"JetBrains Mono",monospace;font-weight:700;min-width:3.2em}
+  input[type="range"]{min-height:36px;accent-color:var(--accent);width:130px}
+  select{
+    min-height:40px;border:1px solid var(--line);background:var(--panel2);
+    border-radius:10px;padding:0 10px;font-weight:600;
+  }
+  .switch{display:inline-flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font-weight:600;font-size:.92rem}
+  .switch input{
+    -webkit-appearance:none;appearance:none;width:46px;height:28px;margin:0;flex:none;cursor:pointer;
+    border-radius:999px;border:3px solid var(--line);
+    background:linear-gradient(90deg,#fff 0 20px,var(--line) 20px);
+  }
+  .switch input:checked{
+    border-color:var(--ok);
+    background:linear-gradient(90deg,var(--ok) 0 20px,#fff 20px);
+  }
+
+  /* ---------- Bancos y modo ---------- */
+  .bankrow{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}
+  .banks{display:flex;gap:8px;flex:1 1 auto;flex-wrap:wrap}
+  .bank{
+    flex:1 1 100px;min-height:46px;border:1px solid var(--line);border-radius:14px;
+    background:var(--panel);font-weight:700;padding:6px 10px;position:relative;text-align:center;
+  }
+  .bank small{display:block;font-weight:600;color:var(--ink2);font-size:.72rem;margin-top:1px}
+  .bank[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .bank[aria-selected="true"] small{color:var(--bg);opacity:.75}
+  .bank .dot{position:absolute;top:8px;right:10px;width:9px;height:9px;border-radius:50%;background:var(--accent);display:none}
+  .bank.playing .dot{display:block;animation:blink 1s steps(2,start) infinite}
+  @keyframes blink{50%{opacity:.25}}
+  .mode{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+  .mode button{border:0;background:transparent;border-radius:10px;font-weight:800;padding:0 18px;min-height:40px;color:var(--ink2)}
+  .mode button[aria-pressed="true"]{background:var(--accent);color:#fff}
+
+  /* ---------- Rejilla de cartuchos ---------- */
+  .grid{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1;min-height:0;
+    grid-template-rows:repeat(4,minmax(0,1fr));
+  }
+  @media (min-width:760px){
+    .grid{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,minmax(0,1fr));gap:10px}
+  }
+  .pad{
+    border:0;border-radius:16px;min-height:0;height:100%;padding:10px 11px 14px;text-align:left;
+    display:flex;flex-direction:column;gap:4px;color:#fff;position:relative;overflow:hidden;
+    box-shadow:inset 0 -4px 0 rgba(0,0,0,.22),var(--shadow);
+    -webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;-webkit-user-select:none;
+  }
+  .pad:active{transform:translateY(1px)}
+  .pad.dark-text{color:#241a02}
+  .pad.empty{
+    background:var(--pad-empty);color:var(--pad-empty-ink);
+    border:2px dashed var(--line);box-shadow:none;
+  }
+  .pad .top{display:flex;align-items:center;gap:6px}
+  .key{
+    font-family:"JetBrains Mono",monospace;font-weight:700;font-size:.72rem;
+    background:var(--chip);border-radius:6px;padding:2px 7px;line-height:1.5;
+  }
+  .pad.empty .key{background:var(--panel2)}
+  .tag{font-size:.64rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;background:var(--chip);border-radius:6px;padding:3px 6px}
+  .pad.empty .tag{background:var(--panel2)}
+  .pad .name{font-weight:800;font-size:clamp(1rem,2.4vw,1.55rem);line-height:1.15;flex:1 1 auto;min-height:0;overflow:hidden;overflow-wrap:anywhere}
+  .pad .top,.pad .sub,.clockrow{flex:none}
+  .short{display:none}
+  .pad .sub{font-size:.85rem;font-weight:600}
+  /* Reloj de cada cartucho: duración en reposo, cuenta atrás al sonar */
+  .clockrow{display:flex;flex-direction:column;align-items:flex-end;gap:1px}
+  .clocklabel{font-size:.62rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;opacity:.85}
+  .timer{
+    font-family:"JetBrains Mono",monospace;font-weight:700;line-height:1.05;
+    font-size:clamp(1.5rem,5vw,2.6rem);letter-spacing:-.03em;
+    background:var(--chip);border-radius:9px;padding:1px 8px;margin-right:-4px;
+    font-variant-numeric:tabular-nums;white-space:nowrap;
+  }
+  .pad.empty .timer{background:var(--panel2)}
+  .pad.playing .timer{background:rgba(0,0,0,.38);color:#fff}
+  .pad.dark-text.playing .timer{background:rgba(0,0,0,.55)}
+  .pad .bar{position:absolute;left:0;bottom:0;height:7px;width:0;background:rgba(255,255,255,.9)}
+  .pad.dark-text .bar{background:rgba(0,0,0,.65)}
+  .pad.playing{outline:3px solid var(--ink);outline-offset:-3px}
+  /* Últimos 3 segundos: el reloj parpadea en rojo */
+  @keyframes timerblink{
+    0%,49%{background:#fff;color:#d92d20}
+    50%,100%{background:#d92d20;color:#fff}
+  }
+  .pad.ending{outline:4px solid #d92d20;outline-offset:-4px}
+  .pad.ending .timer{animation:timerblink .45s steps(1,end) infinite}
+  .pad.selected{outline:3px solid #2e90fa;outline-offset:2px}
+  .pad.dragover{outline:3px dashed #2e90fa;outline-offset:2px}
+  .pad .pencil{margin-left:auto;font-size:.85rem;opacity:.9}
+
+  /* ---------- Barra de carga / estado ---------- */
+  .loadbar{
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);
+    padding:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;
+  }
+  .btn{
+    border:1px solid var(--line);background:var(--panel2);border-radius:12px;
+    font-weight:700;padding:0 16px;min-height:46px;display:inline-flex;align-items:center;gap:8px;
+  }
+  .btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .btn.danger{color:var(--accent);border-color:var(--accent)}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .btn.armed{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .hint{color:var(--ink2);font-size:.88rem;line-height:1.45;flex:1 1 240px}
+  .status{
+    min-height:1.35em;margin:0;font-weight:600;font-size:.94rem;line-height:1.35;
+  }
+
+  /* ---------- Editor ---------- */
+  .editor{
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);
+    padding:16px;display:none;flex-direction:column;gap:14px;
+  }
+  .editor.open{display:flex}
+  .editor h2{margin:0;font-size:1.05rem;font-weight:800}
+  .editor h2 span{color:var(--ink2);font-weight:600}
+  .ed-grid{display:grid;grid-template-columns:1fr;gap:14px}
+  @media (min-width:760px){.ed-grid{grid-template-columns:1fr 1fr}}
+  .field{display:flex;flex-direction:column;gap:6px}
+  .field label{font-weight:700;font-size:.88rem}
+  .field input[type="text"]{
+    min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);
+    padding:0 12px;font-weight:600;width:100%;
+  }
+  .swatches{display:flex;gap:8px;flex-wrap:wrap}
+  .swatch{width:40px;height:40px;border-radius:12px;border:2px solid transparent;padding:0}
+  .swatch[aria-pressed="true"]{border-color:var(--ink);box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink)}
+  .ed-actions{display:flex;gap:10px;flex-wrap:wrap}
+  .ed-info{color:var(--ink2);font-size:.9rem;line-height:1.5}
+  .recbtn.recording{background:var(--accent);color:#fff;border-color:var(--accent);animation:blink 1s steps(2,start) infinite}
+  
+  /* ---------- Ayuda ---------- */
+  details{
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);
+    padding:4px 16px;
+  }
+  summary{font-weight:800;min-height:48px;display:flex;align-items:center;cursor:pointer}
+  details .body{padding:0 0 14px;color:var(--ink2);line-height:1.6;font-size:.94rem}
+  details .body p{margin:.4em 0}
+  details .body strong{color:var(--ink)}
+  kbd{font-family:"JetBrains Mono",monospace;background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 6px;font-size:.85em;color:var(--ink)}
+  @media (max-width:700px){
+    .topbar{padding:8px;gap:6px}
+    .toprow{gap:8px}
+    .clock{font-size:1.15rem}
+    .clock small{display:none}
+    .vu{height:28px}
+    .fsbtn,.fadebtn,.stopall{
+      flex:1 1 30%;padding:4px 6px;font-size:.9rem;line-height:1.15;min-height:50px;
+    }
+    .controls{gap:4px 12px}
+    .ctl{font-size:.88rem;gap:6px}
+    .opt{display:none}
+    .short{display:inline}
+    input[type="range"]{width:84px;min-height:32px}
+    select{min-height:38px;padding:0 6px}
+    .switch{min-height:38px;font-size:.88rem;gap:6px}
+    .bankrow{flex-wrap:nowrap;gap:8px}
+    .banks{flex-wrap:nowrap;gap:6px}
+    .bank{flex:1 1 0;padding:4px 2px;font-size:.88rem;min-height:44px}
+    .bank small{display:none}
+    .mode{flex:none;padding:3px}
+    .mode button{padding:0 10px;min-height:38px;font-size:.92rem}
+    .pad{padding:8px 10px 11px;gap:2px}
+    .pad .name{font-size:1rem}
+    .timer{font-size:1.45rem}
+    .status{font-size:.9rem}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .bank.playing .dot,.recbtn.recording{animation:none}
+    .pad:active,.stopall:active{transform:none}
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+
+  <div class="screen" id="screen">
+  <!-- Barra superior -->
+  <section class="topbar" aria-label="Controles generales">
+    <div class="toprow">
+      <div class="clock"><span id="clock">--:--:--</span><small>Hora de estudio</small></div>
+      <div class="vu" aria-hidden="true"><canvas id="vu" width="600" height="48"></canvas></div>
+      <button type="button" class="fsbtn" id="fsBtn" aria-pressed="false">⛶ Pantalla completa</button>
+      <button type="button" class="fadebtn" id="fadeAll">Fundido de salida</button>
+      <button type="button" class="stopall" id="stopAll">■ Parar todo</button>
+    </div>
+    <div class="controls">
+      <label class="ctl">Volumen<span class="opt">&nbsp;general</span>
+        <input type="range" id="masterVol" min="0" max="100" value="90" aria-label="Volumen general" />
+        <output id="masterVolOut">90%</output>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="overlap" checked />
+        Solapar<span class="opt">&nbsp;sonidos</span>
+      </label>
+      <label class="ctl"><span class="opt">Al tocar un cartucho que suena</span><span class="short">Al repetir</span>
+        <select id="retrigger" aria-label="Al tocar un cartucho que suena">
+          <option value="stop" selected>Se para</option>
+          <option value="restart">Reinicia</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <!-- Bancos y modo -->
+  <div class="bankrow">
+    <div class="banks" role="tablist" aria-label="Bancos de cartuchos" id="banks"></div>
+    <div class="mode" role="group" aria-label="Modo">
+      <button type="button" id="modePlay" aria-pressed="true">Disparar</button>
+      <button type="button" id="modeEdit" aria-pressed="false">Editar</button>
+    </div>
+  </div>
+
+  <!-- Rejilla -->
+  <section class="grid" id="grid" aria-label="Cartuchos"></section>
+
+  <p class="status" id="status" aria-live="polite"></p>
+  </div><!-- /screen -->
+
+  <div class="below">
+  <!-- Carga de archivos -->
+  <section class="loadbar" aria-label="Cargar sonidos">
+    <button type="button" class="btn primary" id="loadManyBtn">Cargar varios archivos</button>
+    <p class="hint">Rellena los cartuchos vacíos de este banco con tus cuñas, ráfagas y sintonías
+      (MP3, M4A o WAV guardados en Archivos). Los sonidos cargados viven solo mientras la página
+      está abierta; no se suben a ningún sitio.</p>
+    <span id="editTools" style="display:none;gap:10px;flex-wrap:wrap">
+      <button type="button" class="btn" id="restoreDemos">Restaurar sonidos de prueba</button>
+      <button type="button" class="btn danger" id="clearBank">Vaciar banco</button>
+    </span>
+  </section>
+
+  <!-- Editor de cartucho -->
+  <section class="editor" id="editor" aria-label="Editor de cartucho">
+    <h2 id="edTitle">Cartucho <span></span></h2>
+    <div class="ed-grid">
+      <div class="field">
+        <label for="edName">Nombre en el cartucho</label>
+        <input type="text" id="edName" maxlength="40" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label>Color</label>
+        <div class="swatches" id="edColors"></div>
+      </div>
+      <div class="field">
+        <label for="edVol">Volumen de este cartucho</label>
+        <span class="ctl">
+          <input type="range" id="edVol" min="0" max="150" value="100" />
+          <output id="edVolOut">100%</output>
+        </span>
+      </div>
+      <div class="field">
+        <label>Repetición</label>
+        <label class="switch">
+          <input type="checkbox" id="edLoop" />
+          Bucle (no para hasta tocarlo)
+        </label>
+      </div>
+    </div>
+    <div class="ed-actions">
+      <button type="button" class="btn primary" id="edLoadBtn">Cargar archivo</button>
+      <button type="button" class="btn recbtn" id="edRec">● Grabar con el micrófono</button>
+      <button type="button" class="btn" id="edPlay">▶ Escuchar</button>
+      <button type="button" class="btn" id="edDownload">Descargar WAV</button>
+      <button type="button" class="btn danger" id="edClear">Quitar sonido</button>
+    </div>
+    <p class="ed-info" id="edInfo"></p>
+  </section>
+
+  <!-- Ayuda -->
+  <details>
+    <summary>Cómo se usa</summary>
+    <div class="body">
+      <p><strong>Disparar:</strong> toca un cartucho y suena al instante. Si lo tocas otra vez, se para
+        (o reinicia, según lo que elijas arriba). Cada cartucho lleva su <strong>reloj</strong> con lo que
+        dura el audio; al sonar cuenta hacia atrás y <strong>parpadea en rojo en los últimos 3 segundos</strong>.</p>
+      <p><strong>Pantalla completa:</strong> el botón de arriba pone la cartuchera a lo grande, ocupando
+        toda la pantalla, para disparar sin fallar. Tócalo otra vez (o pasa a Editar) para salir y
+        cargar o cambiar sonidos.</p>
+      <p><strong>Editar:</strong> pasa a modo Editar y toca un cartucho para cambiarle el nombre, el color
+        y el volumen, ponerlo en bucle, cargar tu archivo o grabar una cuña con el micrófono en el momento.</p>
+      <p><strong>Bancos:</strong> tres bancos de 12 cartuchos (36 en total). Lo que suena en un banco sigue
+        sonando aunque cambies a otro; el punto rojo avisa de qué banco está sonando.</p>
+      <p><strong>Solapar:</strong> activado, pueden sonar varios cartuchos a la vez (ráfaga sobre sintonía).
+        Desactivado, cada disparo corta el anterior, como una cartuchera clásica.</p>
+      <p>El banco 1 viene con <strong>sonidos de prueba generados</strong> para estrenarla ya; sustitúyelos
+        por tus cuñas cuando quieras. En un ordenador también puedes arrastrar archivos sobre los cartuchos
+        y disparar con las teclas <kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd>, <kbd>Q</kbd> y <kbd>W</kbd>;
+        <kbd>Esc</kbd> para todo.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Si no suena</summary>
+    <div class="body">
+      <p>Comprueba el <strong>interruptor de silencio</strong> del iPhone y el volumen del altavoz.
+        Los archivos tienen que estar guardados en la app <strong>Archivos</strong> (o en iCloud Drive):
+        las canciones de Apple Music no se pueden abrir desde el navegador.</p>
+      <p>Si un archivo no se abre, prueba con <strong>MP3, M4A o WAV</strong>. Y recuerda: al cerrar la
+        página, los sonidos cargados se pierden; vuelve a cargarlos al abrirla.</p>
+    </div>
+  </details>
+
+  </div><!-- /below -->
+</main>
+
+<script>
+"use strict";
+/* ================= Estado ================= */
+var COLORS = [
+  {id:"rojo",    bg:"#d92d20", dark:false},
+  {id:"naranja", bg:"#ec4a0a", dark:false},
+  {id:"ambar",   bg:"#f79009", dark:true},
+  {id:"verde",   bg:"#12805c", dark:false},
+  {id:"turquesa",bg:"#0e9384", dark:false},
+  {id:"azul",    bg:"#175cd3", dark:false},
+  {id:"morado",  bg:"#6941c6", dark:false},
+  {id:"rosa",    bg:"#c11574", dark:false},
+  {id:"gris",    bg:"#475467", dark:false}
+];
+var KEYS = ["1","2","3","4","5","6","7","8","9","0","Q","W"];
+var DEMOS = [
+  {name:"Sintonía entrada", dur:3.2, color:5, kind:"sintonia"},
+  {name:"Ráfaga",           dur:1.2, color:1, kind:"rafaga"},
+  {name:"Señal horaria",    dur:3.0, color:2, kind:"horaria"},
+  {name:"Aplausos",         dur:3.5, color:3, kind:"aplausos"},
+  {name:"Redoble",          dur:2.8, color:7, kind:"redoble"},
+  {name:"Impacto",          dur:1.4, color:0, kind:"impacto"},
+  {name:"Campana",          dur:2.6, color:2, kind:"campana"},
+  {name:"Silbato",          dur:1.6, color:4, kind:"silbato"},
+  {name:"Bocina",           dur:1.8, color:1, kind:"bocina"},
+  {name:"Timbre",           dur:2.4, color:6, kind:"timbre"},
+  {name:"Alarma",           dur:2.4, color:0, kind:"alarma"},
+  {name:"Cierre",           dur:3.0, color:5, kind:"cierre"}
+];
+
+function emptyPad(i){
+  return {name:"", color:i % COLORS.length, buffer:null, duration:0,
+          source:null, fileName:"", loop:false, vol:1, demoKind:null, playing:null};
+}
+function demoPad(d){
+  return {name:d.name, color:d.color, buffer:null, duration:d.dur,
+          source:"demo", fileName:"", loop:false, vol:1, demoKind:d.kind, playing:null};
+}
+var banks = [
+  {name:"Banco 1", sub:"Prueba y sintonías", pads:DEMOS.map(demoPad)},
+  {name:"Banco 2", sub:"Tus cuñas",          pads:Array.from({length:12},function(_,i){return emptyPad(i);})},
+  {name:"Banco 3", sub:"Efectos",            pads:Array.from({length:12},function(_,i){return emptyPad(i);})}
+];
+var currentBank = 0, mode = "play", selected = -1;
+
+/* ================= Audio ================= */
+var actx = null, master = null, analyserL = null, analyserR = null;
+function ensureAudio(){
+  if (!actx){
+    var AC = window.AudioContext || window.webkitAudioContext;
+    actx = new AC();
+    master = actx.createGain();
+    master.gain.value = document.getElementById("masterVol").value / 100;
+    var limiter = actx.createDynamicsCompressor();
+    limiter.threshold.value = -6; limiter.ratio.value = 12;
+    limiter.attack.value = 0.003; limiter.release.value = 0.24;
+    master.connect(limiter); limiter.connect(actx.destination);
+    var splitter = actx.createChannelSplitter(2);
+    analyserL = actx.createAnalyser(); analyserR = actx.createAnalyser();
+    analyserL.fftSize = 256; analyserR.fftSize = 256;
+    master.connect(splitter);
+    splitter.connect(analyserL, 0); splitter.connect(analyserR, 1);
+  }
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch(e){}
+  if (actx.state !== "running") actx.resume();
+  return actx;
+}
+
+/* ---------- Sonidos de prueba sintetizados ---------- */
+function renderDemo(kind, dur){
+  var sr = 44100;
+  var ctx = new OfflineAudioContext(2, Math.ceil(sr * dur), sr);
+  var out = ctx.createGain(); out.gain.value = 0.9; out.connect(ctx.destination);
+  var seed = 42;
+  function rnd(){ seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+  function tone(type, f0, f1, t0, d, g){
+    var o = ctx.createOscillator(), gn = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20,f1), t0 + d);
+    gn.gain.setValueAtTime(0, t0);
+    gn.gain.linearRampToValueAtTime(g, t0 + Math.min(0.015, d/4));
+    gn.gain.exponentialRampToValueAtTime(0.0008, t0 + d);
+    o.connect(gn); gn.connect(out); o.start(t0); o.stop(t0 + d + 0.05);
+  }
+  function noiseBuf(){
+    var b = ctx.createBuffer(1, sr * 2, sr), ch = b.getChannelData(0);
+    for (var i = 0; i < ch.length; i++) ch[i] = rnd() * 2 - 1;
+    return b;
+  }
+  var NB = noiseBuf();
+  function noise(t0, d, g, fType, f0, f1, q){
+    var s = ctx.createBufferSource(); s.buffer = NB; s.loop = true;
+    var f = ctx.createBiquadFilter(); f.type = fType; f.Q.value = q || 0.8;
+    f.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t0 + d);
+    var gn = ctx.createGain();
+    gn.gain.setValueAtTime(0, t0);
+    gn.gain.linearRampToValueAtTime(g, t0 + Math.min(0.02, d/3));
+    gn.gain.exponentialRampToValueAtTime(0.0008, t0 + d);
+    s.connect(f); f.connect(gn); gn.connect(out);
+    s.start(t0, rnd() * 1.5); s.stop(t0 + d + 0.05);
+  }
+  var N = {C4:261.63,D4:293.66,E4:329.63,G4:392,A4:440,C5:523.25,E5:659.25,G5:783.99,C6:1046.5,G3:196,C3:130.81};
+  if (kind === "sintonia"){
+    [N.C4,N.E4,N.G4,N.C5].forEach(function(f,i){ tone("triangle",f,f,i*0.22,0.5,0.4); tone("sine",f/2,f/2,i*0.22,0.5,0.25); });
+    [N.C5,N.E5,N.G5].forEach(function(f){ tone("triangle",f,f,1.05,1.9,0.26); });
+    tone("sine",N.C3,N.C3,1.05,2.0,0.35);
+  } else if (kind === "cierre"){
+    [N.G4,N.E4,N.C4].forEach(function(f,i){ tone("triangle",f,f,i*0.3,0.55,0.38); });
+    [N.C4,N.E4,N.G4].forEach(function(f){ tone("triangle",f,f,1.05,1.8,0.24); });
+    tone("sine",N.C3,N.C3,1.05,1.9,0.32);
+  } else if (kind === "rafaga"){
+    noise(0, 1.15, 0.55, "bandpass", 300, 5200, 1.6);
+    noise(0.1, 1.0, 0.3, "bandpass", 5200, 500, 1.6);
+  } else if (kind === "horaria"){
+    [0,0.6,1.2].forEach(function(t){ tone("sine",1000,1000,t,0.14,0.5); });
+    tone("sine",1000,1000,1.8,1.1,0.5);
+  } else if (kind === "aplausos"){
+    for (var i = 0; i < 130; i++){
+      var t = rnd() * 3.1, env = Math.min(1, t/0.5) * Math.min(1, (3.4-t)/0.8);
+      noise(t, 0.05, 0.16 * env * (0.5 + rnd()), "bandpass", 1200 + rnd()*1400, null, 1.1);
+    }
+  } else if (kind === "redoble"){
+    var t = 0, gap = 0.16;
+    while (t < 2.1){ noise(t, 0.05, 0.32, "bandpass", 1800, null, 0.9); tone("triangle",190,120,t,0.06,0.22); t += gap; gap = Math.max(0.045, gap * 0.93); }
+    noise(2.15, 0.6, 0.4, "highpass", 5000, null, 0.7);
+    tone("sine",90,45,2.15,0.6,0.5);
+  } else if (kind === "impacto"){
+    tone("sine",170,38,0,1.25,0.85);
+    noise(0,0.35,0.4,"lowpass",900,120,0.7);
+  } else if (kind === "campana"){
+    [0,1.15].forEach(function(t){
+      [660, 1320*1.005, 1980*0.99, 2640*1.01].forEach(function(f,i){
+        tone("sine",f,f,t,1.3 - i*0.22,0.34/(i+1));
+      });
+    });
+  } else if (kind === "silbato"){
+    [0,0.85].forEach(function(t){
+      var o = ctx.createOscillator(), gn = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = "sine"; o.frequency.value = 2250;
+      lfo.frequency.value = 32; lg.gain.value = 90;
+      lfo.connect(lg); lg.connect(o.frequency);
+      gn.gain.setValueAtTime(0,t); gn.gain.linearRampToValueAtTime(0.32,t+0.03);
+      gn.gain.setValueAtTime(0.32,t+0.55); gn.gain.linearRampToValueAtTime(0,t+0.68);
+      o.connect(gn); gn.connect(out); o.start(t); lfo.start(t); o.stop(t+0.72); lfo.stop(t+0.72);
+    });
+  } else if (kind === "bocina"){
+    [0,0.95].forEach(function(t){
+      [370,466].forEach(function(f){
+        var o = ctx.createOscillator(), gn = ctx.createGain(), f2 = ctx.createBiquadFilter();
+        o.type = "sawtooth"; o.frequency.value = f;
+        f2.type = "lowpass"; f2.frequency.value = 1800;
+        gn.gain.setValueAtTime(0,t); gn.gain.linearRampToValueAtTime(0.16,t+0.03);
+        gn.gain.setValueAtTime(0.16,t+0.6); gn.gain.linearRampToValueAtTime(0,t+0.75);
+        o.connect(f2); f2.connect(gn); gn.connect(out); o.start(t); o.stop(t+0.8);
+      });
+    });
+  } else if (kind === "timbre"){
+    for (var j = 0; j < 26; j++){
+      tone("sine", j % 2 ? 2093 : 1568, j % 2 ? 2093 : 1568, j * 0.085, 0.22, 0.22);
+    }
+  } else if (kind === "alarma"){
+    for (var k = 0; k < 3; k++){
+      tone("square", 720, 1180, k * 0.8, 0.38, 0.12);
+      tone("square", 1180, 720, k * 0.8 + 0.4, 0.38, 0.12);
+    }
+  }
+  return ctx.startRendering();
+}
+
+/* ---------- Reproducción ---------- */
+function padBuffer(pad){
+  if (pad.buffer) return Promise.resolve(pad.buffer);
+  if (pad.source === "demo" && pad.demoKind){
+    return renderDemo(pad.demoKind, pad.duration).then(function(buf){
+      pad.buffer = buf; pad.duration = buf.duration; return buf;
+    });
+  }
+  return Promise.resolve(null);
+}
+function stopPad(pad, fade){
+  if (!pad.playing) return;
+  var p = pad.playing; pad.playing = null;
+  var t = actx.currentTime;
+  try {
+    p.gain.gain.cancelScheduledValues(t);
+    p.gain.gain.setValueAtTime(p.gain.gain.value, t);
+    p.gain.gain.linearRampToValueAtTime(0, t + (fade || 0.03));
+    p.src.stop(t + (fade || 0.03) + 0.05);
+  } catch(e){}
+  refreshPad(pad);
+  refreshBanks();
+}
+function stopAll(fade){
+  banks.forEach(function(b){ b.pads.forEach(function(p){ stopPad(p, fade); }); });
+}
+function playPad(bankIdx, padIdx){
+  ensureAudio(); /* despertar el audio dentro del toque, antes de cualquier espera */
+  var pad = banks[bankIdx].pads[padIdx];
+  if (!pad.source) return;
+  if (pad.playing){
+    if (document.getElementById("retrigger").value === "restart"){
+      stopPad(pad, 0.02);
+    } else {
+      stopPad(pad, 0.05);
+      return;
+    }
+  }
+  if (!document.getElementById("overlap").checked){
+    banks.forEach(function(b){ b.pads.forEach(function(p){ if (p !== pad) stopPad(p, 0.06); }); });
+  }
+  padBuffer(pad).then(function(buf){
+    if (!buf) return;
+    if (actx.state !== "running") actx.resume();
+    var src = actx.createBufferSource();
+    src.buffer = buf; src.loop = pad.loop;
+    var g = actx.createGain();
+    g.gain.value = pad.vol;
+    src.connect(g); g.connect(master);
+    var rec = {src:src, gain:g, startedAt:actx.currentTime};
+    pad.playing = rec;
+    src.onended = function(){
+      if (pad.playing === rec){ pad.playing = null; refreshPad(pad); refreshBanks(); }
+    };
+    src.start();
+    refreshPad(pad); refreshBanks();
+  }).catch(function(){ setStatus("No se pudo reproducir ese sonido."); });
+}
+function padElapsed(pad){
+  if (!pad.playing) return 0;
+  var e = actx.currentTime - pad.playing.startedAt;
+  if (pad.loop && pad.duration > 0) e = e % pad.duration;
+  return Math.min(e, pad.duration);
+}
+
+/* ================= Interfaz ================= */
+var gridEl = document.getElementById("grid");
+var banksEl = document.getElementById("banks");
+var statusEl = document.getElementById("status");
+function setStatus(msg){ statusEl.textContent = msg || ""; }
+function fmtDur(s){
+  if (!isFinite(s) || s <= 0) return "0:00";
+  var m = Math.floor(s / 60), sec = s - m * 60;
+  if (s < 10) return sec.toFixed(1).replace(".", ",") + " s";
+  return m + ":" + String(Math.floor(sec)).padStart(2, "0");
+}
+function fmtClock(s){
+  /* Reloj del cartucho: 0:03,2 con décimas; desde un minuto, 1:30 */
+  if (!isFinite(s) || s < 0) s = 0;
+  if (s >= 60){
+    var m = Math.floor(s / 60);
+    return m + ":" + String(Math.floor(s - m * 60)).padStart(2, "0");
+  }
+  var t = Math.floor(s * 10) / 10;
+  return "0:" + String(Math.floor(t)).padStart(2, "0") + "," + Math.round((t % 1) * 10);
+}
+
+function refreshBanks(){
+  banksEl.innerHTML = "";
+  banks.forEach(function(b, i){
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "bank"; btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", i === currentBank ? "true" : "false");
+    if (b.pads.some(function(p){ return p.playing; })) btn.classList.add("playing");
+    btn.innerHTML = '<span class="dot"></span>' + escapeHtml(b.name) + "<small>" + escapeHtml(b.sub) + "</small>";
+    btn.addEventListener("click", function(){
+      currentBank = i; selected = -1; closeEditor(); refreshBanks(); renderGrid();
+    });
+    banksEl.appendChild(btn);
+  });
+}
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+
+var padEls = [];
+function renderGrid(){
+  gridEl.innerHTML = ""; padEls = [];
+  banks[currentBank].pads.forEach(function(pad, i){
+    var el = document.createElement("button");
+    el.type = "button"; el.className = "pad";
+    el.dataset.idx = i;
+    el.addEventListener("click", function(){ onPadTap(i); });
+    el.addEventListener("dragover", function(ev){ ev.preventDefault(); el.classList.add("dragover"); });
+    el.addEventListener("dragleave", function(){ el.classList.remove("dragover"); });
+    el.addEventListener("drop", function(ev){
+      ev.preventDefault(); el.classList.remove("dragover");
+      var files = ev.dataTransfer && ev.dataTransfer.files;
+      if (files && files.length) loadFilesInto(Array.prototype.slice.call(files), currentBank, i);
+    });
+    gridEl.appendChild(el); padEls.push(el);
+    paintPad(el, pad, i);
+  });
+}
+function paintPad(el, pad, i){
+  var c = COLORS[pad.color];
+  el.classList.toggle("empty", !pad.source);
+  el.classList.toggle("dark-text", !!pad.source && c.dark);
+  el.classList.toggle("playing", !!pad.playing);
+  if (!pad.playing) el.classList.remove("ending");
+  el.classList.toggle("selected", mode === "edit" && selected === i);
+  el.style.background = pad.source ? c.bg : "";
+  var tags = "";
+  if (pad.source === "demo") tags += '<span class="tag">Prueba</span>';
+  if (pad.loop && pad.source) tags += '<span class="tag">↻ Bucle</span>';
+  var name = pad.source ? (pad.name || "Sin nombre") : "Vacío";
+  var clockText = !pad.source ? "0:00,0"
+    : pad.playing ? fmtClock(Math.max(0, pad.duration - padElapsed(pad)))
+    : fmtClock(pad.duration);
+  var clockLabel = pad.playing ? "▶ Quedan" : "Duración";
+  el.innerHTML =
+    '<span class="top"><span class="key">' + KEYS[i] + "</span>" + tags +
+    (mode === "edit" ? '<span class="pencil" aria-hidden="true">✎</span>' : "") + "</span>" +
+    '<span class="name">' + escapeHtml(name) + "</span>" +
+    (!pad.source ? '<span class="sub">Toca para cargar un sonido</span>' : "") +
+    '<span class="clockrow"><span class="clocklabel">' + clockLabel + "</span>" +
+    '<span class="timer">' + clockText + "</span></span>" +
+    '<span class="bar"></span>';
+  el.setAttribute("aria-label",
+    pad.source ? name + ", " + fmtDur(pad.duration) + (pad.playing ? ", sonando" : "")
+               : "Cartucho " + (i + 1) + " vacío");
+}
+function refreshPad(pad){
+  var pads = banks[currentBank].pads;
+  var i = pads.indexOf(pad);
+  if (i >= 0 && padEls[i]) paintPad(padEls[i], pad, i);
+}
+function refreshGrid(){
+  banks[currentBank].pads.forEach(function(pad, i){ if (padEls[i]) paintPad(padEls[i], pad, i); });
+}
+
+function onPadTap(i){
+  var pad = banks[currentBank].pads[i];
+  if (mode === "edit"){ selectPad(i); return; }
+  if (!pad.source){
+    setMode("edit"); selectPad(i);
+    setStatus("Cartucho vacío: carga un archivo o graba una cuña.");
+    return;
+  }
+  playPad(currentBank, i);
+}
+
+/* ---------- Modo ---------- */
+function setMode(m){
+  if (m === "edit" && document.body.classList.contains("fs")) toggleFullscreen(false);
+  mode = m;
+  document.getElementById("modePlay").setAttribute("aria-pressed", m === "play" ? "true" : "false");
+  document.getElementById("modeEdit").setAttribute("aria-pressed", m === "edit" ? "true" : "false");
+  document.getElementById("editTools").style.display = m === "edit" ? "inline-flex" : "none";
+  if (m === "play"){ selected = -1; closeEditor(); }
+  refreshGrid();
+}
+document.getElementById("modePlay").addEventListener("click", function(){ setMode("play"); });
+document.getElementById("modeEdit").addEventListener("click", function(){ setMode("edit"); });
+
+/* ---------- Editor ---------- */
+var editorEl = document.getElementById("editor");
+function selectPad(i){
+  selected = i;
+  var pad = banks[currentBank].pads[i];
+  editorEl.classList.add("open");
+  document.getElementById("edTitle").innerHTML =
+    "Cartucho " + KEYS[i] + " <span>· " + escapeHtml(banks[currentBank].name) + "</span>";
+  document.getElementById("edName").value = pad.name || "";
+  document.getElementById("edVol").value = Math.round(pad.vol * 100);
+  document.getElementById("edVolOut").textContent = Math.round(pad.vol * 100) + "%";
+  document.getElementById("edLoop").checked = pad.loop;
+  paintSwatches();
+  paintEdInfo();
+  refreshGrid();
+  editorEl.scrollIntoView({behavior:"smooth", block:"start"});
+}
+function closeEditor(){ editorEl.classList.remove("open"); stopRecording(true); }
+function selPad(){ return selected >= 0 ? banks[currentBank].pads[selected] : null; }
+function paintSwatches(){
+  var box = document.getElementById("edColors"); box.innerHTML = "";
+  var pad = selPad(); if (!pad) return;
+  COLORS.forEach(function(c, i){
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "swatch"; b.style.background = c.bg;
+    b.setAttribute("aria-label", "Color " + c.id);
+    b.setAttribute("aria-pressed", pad.color === i ? "true" : "false");
+    b.addEventListener("click", function(){
+      pad.color = i; paintSwatches(); refreshPad(pad);
+    });
+    box.appendChild(b);
+  });
+}
+function paintEdInfo(){
+  var pad = selPad(); if (!pad) return;
+  var info = document.getElementById("edInfo");
+  var has = !!pad.source;
+  document.getElementById("edPlay").disabled = !has;
+  document.getElementById("edDownload").disabled = !has;
+  document.getElementById("edClear").disabled = !has;
+  if (!has){ info.textContent = "Este cartucho está vacío. Carga un archivo de Archivos o graba una cuña con el micrófono."; return; }
+  var origen = pad.source === "demo" ? "Sonido de prueba generado en la página"
+             : pad.source === "rec"  ? "Grabación de micrófono"
+             : "Archivo: " + pad.fileName;
+  info.textContent = origen + " · Duración " + fmtDur(pad.duration) + ".";
+}
+document.getElementById("edName").addEventListener("input", function(ev){
+  var pad = selPad(); if (!pad) return;
+  pad.name = ev.target.value;
+  if (!pad.source && pad.name.trim()){ /* nombre sin sonido: se guarda para cuando cargue */ }
+  refreshPad(pad);
+});
+document.getElementById("edVol").addEventListener("input", function(ev){
+  var pad = selPad(); if (!pad) return;
+  pad.vol = ev.target.value / 100;
+  document.getElementById("edVolOut").textContent = ev.target.value + "%";
+  if (pad.playing) pad.playing.gain.gain.value = pad.vol;
+});
+document.getElementById("edLoop").addEventListener("change", function(ev){
+  var pad = selPad(); if (!pad) return;
+  pad.loop = ev.target.checked;
+  if (pad.playing) pad.playing.src.loop = pad.loop;
+  refreshPad(pad);
+});
+document.getElementById("edPlay").addEventListener("click", function(){
+  if (selected >= 0) playPad(currentBank, selected);
+});
+document.getElementById("edClear").addEventListener("click", function(){
+  var pad = selPad(); if (!pad) return;
+  stopPad(pad, 0.03);
+  var keepColor = pad.color;
+  banks[currentBank].pads[selected] = emptyPad(selected);
+  banks[currentBank].pads[selected].color = keepColor;
+  selectPad(selected);
+  setStatus("Cartucho vaciado.");
+});
+
+/* ---------- Carga de archivos ---------- */
+function cleanName(fileName){
+  return fileName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 40) || "Sin nombre";
+}
+function decodeFile(file){
+  ensureAudio();
+  var read = file.arrayBuffer ? file.arrayBuffer() : new Promise(function(res, rej){
+    var r = new FileReader();
+    r.onload = function(){ res(r.result); };
+    r.onerror = rej;
+    r.readAsArrayBuffer(file);
+  });
+  return read.then(function(ab){
+    return new Promise(function(res, rej){
+      var p = actx.decodeAudioData(ab.slice(0), res, rej);
+      if (p && p.then) p.then(res, rej);
+    });
+  });
+}
+function peakOf(buf){
+  var peak = 0;
+  for (var ch = 0; ch < Math.min(2, buf.numberOfChannels); ch++){
+    var d = buf.getChannelData(ch), step = Math.max(1, Math.floor(d.length / 20000));
+    for (var i = 0; i < d.length; i += step){
+      var a = Math.abs(d[i]); if (a > peak) peak = a;
+    }
+  }
+  return peak;
+}
+function loadFilesInto(files, bankIdx, startIdx){
+  ensureAudio();
+  var pads = banks[bankIdx].pads;
+  var targets = [];
+  if (startIdx != null && startIdx >= 0){
+    targets.push(startIdx);
+    for (var i = 0; i < pads.length; i++)
+      if (i !== startIdx && !pads[i].source) targets.push(i);
+  } else {
+    for (var j = 0; j < pads.length; j++)
+      if (!pads[j].source) targets.push(j);
+  }
+  if (!targets.length){
+    setStatus("Este banco está lleno. Vacía un cartucho o cambia de banco.");
+    return;
+  }
+  var queue = files.slice(0, targets.length);
+  var extra = files.length - queue.length;
+  var done = 0, failed = [], quiet = [];
+  setStatus("Cargando " + queue.length + (queue.length === 1 ? " archivo…" : " archivos…"));
+  var chain = Promise.resolve();
+  queue.forEach(function(file, n){
+    chain = chain.then(function(){
+      if (file.size > 80 * 1024 * 1024){ failed.push(file.name + " (demasiado grande)"); return; }
+      return decodeFile(file).then(function(buf){
+        var idx = targets[n], pad = pads[idx];
+        var wasDemo = pad.source === "demo";
+        stopPad(pad, 0.02);
+        pad.buffer = buf; pad.duration = buf.duration;
+        pad.source = "file"; pad.fileName = file.name; pad.demoKind = null;
+        if (wasDemo || !pad.name.trim()) pad.name = cleanName(file.name);
+        if (peakOf(buf) < 0.02) quiet.push(pad.name);
+        done++;
+        if (bankIdx === currentBank){ refreshPad(pad); if (selected === idx) selectPad(idx); }
+      }).catch(function(){ failed.push(file.name); });
+    });
+  });
+  chain.then(function(){
+    var msg = done ? "Cargados " + done + (done === 1 ? " sonido" : " sonidos") + " en " + banks[bankIdx].name + "." : "";
+    if (extra > 0) msg += " " + extra + " no cupieron en este banco.";
+    if (failed.length) msg += " No se pudieron abrir: " + failed.join(", ") + ". Prueba con MP3, M4A o WAV.";
+    if (quiet.length) msg += " Ojo, suena muy bajo: " + quiet.join(", ") + ". Sube su volumen en Editar.";
+    setStatus(msg || "No se cargó ningún archivo.");
+    refreshBanks();
+  });
+}
+function pickFiles(multiple, accept, cb){
+  var input = document.createElement("input");
+  input.type = "file"; input.multiple = !!multiple; input.accept = accept;
+  input.style.position = "fixed"; input.style.left = "-9999px"; input.style.top = "0";
+  document.body.appendChild(input);
+  input.addEventListener("change", function(){
+    var files = Array.prototype.slice.call(input.files || []);
+    input.remove();
+    if (files.length) cb(files);
+  });
+  input.click();
+}
+var AUDIO_ACCEPT = "audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4,.mov";
+document.getElementById("loadManyBtn").addEventListener("click", function(){
+  ensureAudio();
+  pickFiles(true, AUDIO_ACCEPT, function(files){ loadFilesInto(files, currentBank, null); });
+});
+document.getElementById("edLoadBtn").addEventListener("click", function(){
+  ensureAudio();
+  pickFiles(false, AUDIO_ACCEPT, function(files){
+    if (selected >= 0) loadFilesInto(files, currentBank, selected);
+  });
+});
+
+/* ---------- Grabación con micrófono ---------- */
+var recorder = null, recChunks = [], recTimer = null, recStarted = 0, recTarget = null;
+var recBtn = document.getElementById("edRec");
+recBtn.addEventListener("click", function(){
+  if (recorder && recorder.state === "recording"){ stopRecording(false); return; }
+  if (selected < 0) return;
+  ensureAudio();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined"){
+    setStatus("Este navegador no deja grabar con el micrófono. Carga un archivo en su lugar.");
+    return;
+  }
+  recTarget = {bank: currentBank, idx: selected};
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+    recChunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = function(ev){ if (ev.data && ev.data.size) recChunks.push(ev.data); };
+    recorder.onstop = function(){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      clearInterval(recTimer);
+      recBtn.classList.remove("recording");
+      recBtn.textContent = "● Grabar con el micrófono";
+      if (recDiscard || !recChunks.length){ recDiscard = false; return; }
+      var blob = new Blob(recChunks, {type: recorder.mimeType || "audio/mp4"});
+      var file = new File([blob], "grabacion.m4a", {type: blob.type});
+      decodeFile(file).then(function(buf){
+        var pad = banks[recTarget.bank].pads[recTarget.idx];
+        stopPad(pad, 0.02);
+        pad.buffer = buf; pad.duration = buf.duration;
+        pad.source = "rec"; pad.fileName = ""; pad.demoKind = null;
+        if (!pad.name.trim()) pad.name = "Cuña grabada";
+        if (recTarget.bank === currentBank){ refreshPad(pad); if (selected === recTarget.idx) selectPad(recTarget.idx); }
+        setStatus("Cuña grabada: " + fmtDur(buf.duration) + ". Tócala para escucharla.");
+      }).catch(function(){ setStatus("La grabación no se pudo abrir. Inténtalo otra vez."); });
+    };
+    recorder.start();
+    recStarted = Date.now();
+    recBtn.classList.add("recording");
+    recBtn.textContent = "■ Parar grabación · 0:00";
+    setStatus("Grabando… toca «Parar grabación» al terminar (máximo 1 minuto).");
+    recTimer = setInterval(function(){
+      var s = Math.floor((Date.now() - recStarted) / 1000);
+      recBtn.textContent = "■ Parar grabación · 0:" + String(s).padStart(2, "0");
+      if (s >= 60) stopRecording(false);
+    }, 250);
+  }).catch(function(){
+    setStatus("Sin permiso de micrófono. Actívalo en los ajustes del navegador o carga un archivo.");
+  });
+});
+var recDiscard = false;
+function stopRecording(discard){
+  if (recorder && recorder.state === "recording"){
+    recDiscard = !!discard;
+    recorder.stop();
+  }
+}
+
+/* ---------- Descargar WAV ---------- */
+function bufferToWav(buf){
+  var ch = Math.min(2, buf.numberOfChannels), sr = buf.sampleRate, len = buf.length;
+  var bytes = 44 + len * ch * 2;
+  var ab = new ArrayBuffer(bytes), v = new DataView(ab);
+  function wstr(off, s){ for (var i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); }
+  wstr(0, "RIFF"); v.setUint32(4, bytes - 8, true); wstr(8, "WAVEfmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * ch * 2, true);
+  v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
+  wstr(36, "data"); v.setUint32(40, len * ch * 2, true);
+  var chans = [];
+  for (var c = 0; c < ch; c++) chans.push(buf.getChannelData(c));
+  var off = 44;
+  for (var i = 0; i < len; i++){
+    for (var c2 = 0; c2 < ch; c2++){
+      var s = Math.max(-1, Math.min(1, chans[c2][i]));
+      v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      off += 2;
+    }
+  }
+  return new Blob([ab], {type:"audio/wav"});
+}
+document.getElementById("edDownload").addEventListener("click", function(){
+  var pad = selPad(); if (!pad || !pad.source) return;
+  ensureAudio();
+  padBuffer(pad).then(function(buf){
+    if (!buf) return;
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(bufferToWav(buf));
+    a.download = (pad.name || "cartucho").replace(/[^\wáéíóúñü -]+/gi, "").trim().replace(/\s+/g, "-") + ".wav";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+    setStatus("WAV preparado: en el iPhone queda en Archivos → Descargas.");
+  });
+});
+
+/* ---------- Herramientas de banco (doble toque para confirmar) ---------- */
+function armable(id, label, action){
+  var btn = document.getElementById(id), armed = false, timer = null;
+  btn.addEventListener("click", function(){
+    if (!armed){
+      armed = true; btn.classList.add("armed");
+      btn.textContent = "¿Seguro? Toca otra vez";
+      timer = setTimeout(function(){
+        armed = false; btn.classList.remove("armed"); btn.textContent = label;
+      }, 3500);
+      return;
+    }
+    clearTimeout(timer); armed = false;
+    btn.classList.remove("armed"); btn.textContent = label;
+    action();
+  });
+}
+armable("clearBank", "Vaciar banco", function(){
+  banks[currentBank].pads.forEach(function(p){ stopPad(p, 0.03); });
+  banks[currentBank].pads = Array.from({length:12}, function(_, i){ return emptyPad(i); });
+  selected = -1; closeEditor(); renderGrid(); refreshBanks();
+  setStatus(banks[currentBank].name + " vaciado.");
+});
+armable("restoreDemos", "Restaurar sonidos de prueba", function(){
+  banks[0].pads.forEach(function(p){ stopPad(p, 0.03); });
+  banks[0].pads = DEMOS.map(demoPad);
+  if (currentBank === 0){ selected = -1; closeEditor(); renderGrid(); }
+  refreshBanks();
+  setStatus("Sonidos de prueba restaurados en el Banco 1.");
+});
+
+/* ---------- Controles generales ---------- */
+document.getElementById("stopAll").addEventListener("click", function(){
+  ensureAudio(); stopAll(0.04); setStatus("Todo parado.");
+});
+document.getElementById("fadeAll").addEventListener("click", function(){
+  ensureAudio();
+  var any = banks.some(function(b){ return b.pads.some(function(p){ return p.playing; }); });
+  if (!any){ setStatus("No suena nada que fundir."); return; }
+  stopAll(2.5); setStatus("Fundido de salida de 2,5 segundos…");
+});
+document.getElementById("masterVol").addEventListener("input", function(ev){
+  document.getElementById("masterVolOut").textContent = ev.target.value + "%";
+  if (master) master.gain.value = ev.target.value / 100;
+});
+document.addEventListener("keydown", function(ev){
+  var tag = (ev.target && ev.target.tagName) || "";
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  if (ev.key === "Escape"){ ensureAudio(); stopAll(0.04); return; }
+  if (ev.key.toLowerCase() === "f"){ toggleFullscreen(); return; }
+  var idx = KEYS.indexOf(ev.key.toUpperCase());
+  if (idx >= 0 && mode === "play"){ ev.preventDefault(); onPadTap(idx); }
+});
+
+/* ---------- Reloj, vúmetro y cuentas atrás ---------- */
+function tickClock(){
+  var d = new Date();
+  document.getElementById("clock").textContent =
+    [d.getHours(), d.getMinutes(), d.getSeconds()]
+      .map(function(n){ return String(n).padStart(2, "0"); }).join(":");
+}
+tickClock(); setInterval(tickClock, 1000);
+
+var vuCanvas = document.getElementById("vu"), vuCtx = vuCanvas.getContext("2d");
+var vuData = new Uint8Array(256), peakL = 0, peakR = 0;
+function level(analyser){
+  if (!analyser) return 0;
+  analyser.getByteTimeDomainData(vuData);
+  var max = 0;
+  for (var i = 0; i < vuData.length; i++){
+    var a = Math.abs(vuData[i] - 128) / 128;
+    if (a > max) max = a;
+  }
+  return max;
+}
+function drawVu(){
+  var w = vuCanvas.width, h = vuCanvas.height;
+  vuCtx.clearRect(0, 0, w, h);
+  var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  var l = level(analyserL), r = level(analyserR);
+  peakL = Math.max(l, peakL - 0.008); peakR = Math.max(r, peakR - 0.008);
+  [ [l, peakL, 4], [r, peakR, h/2 + 2] ].forEach(function(row){
+    var y = row[2], bh = h/2 - 6;
+    vuCtx.fillStyle = dark ? "#2e333f" : "#d6dae1";
+    vuCtx.fillRect(0, y, w, bh);
+    var grad = vuCtx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, "#12805c"); grad.addColorStop(0.7, "#f79009"); grad.addColorStop(1, "#d92d20");
+    vuCtx.fillStyle = grad;
+    vuCtx.fillRect(0, y, w * Math.min(1, row[0]), bh);
+    vuCtx.fillStyle = dark ? "#f2f4f8" : "#171a20";
+    vuCtx.fillRect(w * Math.min(1, row[1]) - 2, y, 3, bh);
+  });
+}
+function frame(){
+  drawVu();
+  banks[currentBank].pads.forEach(function(pad, i){
+    var el = padEls[i]; if (!el || !pad.playing) return;
+    var remain = Math.max(0, pad.duration - padElapsed(pad));
+    var bar = el.querySelector(".bar");
+    if (bar) bar.style.width = (pad.duration ? (padElapsed(pad) / pad.duration) * 100 : 0) + "%";
+    var rem = el.querySelector(".timer");
+    if (rem) rem.textContent = fmtClock(remain);
+    el.classList.toggle("ending", remain <= 3);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------- Pantalla completa ---------- */
+var fsBtn = document.getElementById("fsBtn");
+var nativeFs = false;
+function paintFsBtn(){
+  var on = document.body.classList.contains("fs");
+  fsBtn.setAttribute("aria-pressed", on ? "true" : "false");
+  fsBtn.textContent = on ? "✕ Salir" : "⛶ Pantalla completa";
+}
+function toggleFullscreen(force){
+  var on = typeof force === "boolean" ? force : !document.body.classList.contains("fs");
+  document.body.classList.toggle("fs", on);
+  paintFsBtn();
+  var el = document.documentElement;
+  var nativeEl = document.fullscreenElement || document.webkitFullscreenElement;
+  try {
+    if (on && !nativeEl){
+      var req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req){
+        var r = req.call(el);
+        if (r && r.catch) r.catch(function(){ /* iPhone: se queda el modo ampliado */ });
+      }
+    } else if (!on && nativeEl){
+      var exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) exit.call(document);
+    }
+  } catch(e){ /* sin pantalla completa nativa: manda el modo ampliado */ }
+  window.scrollTo(0, 0);
+}
+fsBtn.addEventListener("click", function(){ toggleFullscreen(); });
+["fullscreenchange", "webkitfullscreenchange"].forEach(function(evName){
+  document.addEventListener(evName, function(){
+    var nativeEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (nativeEl){ nativeFs = true; }
+    else if (nativeFs){
+      /* Salió de la nativa con Esc o gesto: salir también del modo ampliado */
+      nativeFs = false;
+      document.body.classList.remove("fs");
+      paintFsBtn();
+    }
+  });
+});
+
+/* Arranque */
+refreshBanks();
+renderGrid();
+setStatus("Banco 1 listo. Toca un cartucho y a sonar.");
+</script>
+</body>
+</html>
